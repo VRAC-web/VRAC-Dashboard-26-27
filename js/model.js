@@ -108,11 +108,33 @@
       if (sinAlias.size) warnings.push(`Wellness: nombres del formulario sin asignar en Alias_wellness: ${[...sinAlias].join(", ")}`);
       wl.sort((a, b) => a._d - b._d || a._i - b._i);
     }
+    // ---- GPS (Catapult) ----
+    const gps = [];
+    const gv = raw.gps || [];
+    if (gv.length > 1) {
+      const head = gv[0].map(h => str(h));
+      const ix = h => head.indexOf(h);
+      const G = { fecha: ix("Fecha"), sesion: ix("Sesión"), md: ix("Código (MD±n)"), jug: ix("Jugador"), dur: ix("Duración (min)"), dist: ix("Distancia (m)"),
+        mmin: ix("m/min"), hsr: ix("Distancia alta velocidad (m)"), hse: ix("Esfuerzos alta velocidad"), acc: ix("Esfuerzos acel+decel"),
+        gen: ix("General (% vs MD)"), pl: ix("Player Load"), vmax: ix("Velocidad máx (km/h)"), ima: ix("Impactos IMA (banda 2+)") };
+      for (let i = 1; i < gv.length; i++) {
+        const r = gv[i]; if (!r) continue;
+        const pl = str(r[G.jug]), d = toDay(r[G.fecha]);
+        if (!pl || d === null || pl.startsWith("⚠")) continue;
+        const o = { _d: d, _i: i, player: pl, sesion: str(r[G.sesion]), md: str(r[G.md]) };
+        ["dur", "dist", "mmin", "hsr", "hse", "acc", "gen", "pl", "vmax", "ima"].forEach(k => o[k] = G[k] >= 0 ? num(r[G[k]]) : null);
+        gps.push(o);
+      }
+      gps.sort((a, b) => a._d - b._d || a._i - b._i);
+      const sinJ = gv.slice(1).filter(r => r && str(r[G.jug]).startsWith("⚠")).length;
+      if (sinJ) warnings.push(`GPS: ${sinJ} filas con nombres que faltan en Alias_GPS (Sheet de GPS)`);
+    }
     const byPlayer = {};
-    players.forEach(p => { byPlayer[p.name] = { wellness: [] }; S.areas.forEach(a => byPlayer[p.name][a.key] = []); });
+    players.forEach(p => { byPlayer[p.name] = { wellness: [], gps: [] }; S.areas.forEach(a => byPlayer[p.name][a.key] = []); });
     wl.forEach(o => { if (byPlayer[o.player]) byPlayer[o.player].wellness.push(o); });
+    gps.forEach(o => { if (byPlayer[o.player]) byPlayer[o.player].gps.push(o); });
     S.areas.forEach(a => areas[a.key].forEach(r => { const n = str(r["Jugador"]); if (byPlayer[n]) byPlayer[n][a.key].push(r); }));
-    return { players, areas, agenda, byPlayer, warnings, wellness: wl, hasWellness: wl.length > 0 };
+    return { players, areas, agenda, byPlayer, warnings, wellness: wl, hasWellness: wl.length > 0, gps, hasGps: gps.length > 0 };
   }
 
   // ---- semáforos ----
@@ -195,6 +217,13 @@
       o.pf.zonas = uniq([...o.pf.zonas, ...zonas]);
       o.pf.molestias = Math.max(o.pf.molestias, inW.filter(r => r.zona && !/^nada$/i.test(r.zona)).length);
     }
+    // GPS
+    const gw = b.gps.filter(r => inRange(r, ws, we));
+    const sum = k => gw.some(r => r[k] !== null) ? gw.reduce((t, r) => t + (r[k] || 0), 0) : null;
+    const mx = k => gw.some(r => r[k] !== null) ? Math.max(...gw.filter(r => r[k] !== null).map(r => r[k])) : null;
+    o.gps = { n: gw.length, dist: sum("dist"), hsr: sum("hsr"), acc: sum("acc"), pl: sum("pl"), vmax: mx("vmax"),
+              mmin: avg(gw.map(r => r.mmin).filter(x => x !== null)), last: last(b.gps, r => r._d <= we),
+              vmaxSeason: b.gps.some(r => r.vmax !== null) ? Math.max(...b.gps.filter(r => r.vmax !== null).map(r => r.vmax)) : null };
     // fisio
     const fi = b.fisioterapia.filter(r => inRange(r, ws, we));
     o.fisio = { n: fi.length, trat: uniq(fi.map(r => `${str(r["Tratamiento"])}${str(r["Región"]) ? " (" + str(r["Región"]) + ")" : ""}`)) };

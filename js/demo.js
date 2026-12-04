@@ -125,5 +125,20 @@ window.VRAC_DEMO = function () {
         c(ri(1, 5) + bad), c(ri(1, 4) + (bad ? 2 : 0)), c(ri(6, 10) - bad), c(ri(1, 4) + bad), bad || rnd() < 0.15 ? pick(zonasW) : "Nada", "", rnd() < 0.3 ? rf(75, 120) : ""]);
     });
   }
-  return { plantilla, objetivos: [S.objCols], agenda: ag, areas, wellness, alias };
+  // GPS (formato del Sheet VRAC_GPS)
+  const gh = ["Fecha", "Sesión", "Código (MD±n)", "Nombre GPS (como sale en Catapult)", "Jugador", "Posición GPS", "Duración (min)", "Distancia (m)", "m/min",
+    "Distancia alta velocidad (m)", "Alta velocidad (m/min)", "Distancia banda vel. 1 (m)", "Esfuerzos alta velocidad", "Esfuerzos acel+decel", "Acel+decel/min",
+    "General (% vs MD)", "Player Load", "Player Load/min", "Velocidad máx (km/h)", "Impactos IMA (banda 2+)", "Observaciones"];
+  const gps = [gh];
+  for (let w = 7; w >= 0; w--) [[1, "MD+2", 85], [3, "MD-3", 95], [4, "MD-2", 80], [6, "MD", 80]].forEach(([off, md, dur]) => {
+    const d = mon - 7 * w + off; if (d > today) return;
+    players.forEach(p => {
+      if (p.nm === injured && w <= 2) return;
+      const f = fwd(p.pos) ? 0.9 : 1.15, du = md === "MD" ? pick([80, 80, 60, 30]) : dur, mm = Math.round(rf(40, 75) * f * (md === "MD" ? 1.3 : 1));
+      const dist = du * mm, hsr = Math.round(dist * rf(0.01, 0.08, 3) * f);
+      gps.push([d, md === "MD" ? "Partido (demo)" : "Entrenamiento", md, p.nm, p.nm, fwd(p.pos) ? "FW" : "FB", du, dist, mm, hsr, Math.round(hsr / du), Math.round(dist * 0.05),
+        ri(1, 15), ri(15, 60), "", ri(20, 120), Math.round(dist / 10), "", rf(24, 33), ri(0, 40), ""]);
+    });
+  });
+  return { plantilla, objetivos: [S.objCols], agenda: ag, areas, wellness, alias, gps };
 };

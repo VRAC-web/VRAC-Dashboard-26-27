@@ -32,7 +32,7 @@
   Chart.defaults.locale = "es-ES"; Chart.defaults.font.family = getComputedStyle(document.body).fontFamily; Chart.defaults.font.size = 11; Chart.defaults.color = "#5f6673";
 
   // ---------- carga de datos ----------
-  const WRANGES = ["Imp_wellness!A1:O4000", "Alias_wellness!A1:C120"];
+  const WRANGES = ["Imp_wellness!A1:O4000", "Alias_wellness!A1:C120", "Imp_gps!A1:U6001"];
   function ranges(withW) { return ["Plantilla!A1:L61", "Agenda!A1:G500", ...S.areas.map(a => a.range), ...(withW ? WRANGES : [])]; }
 
   async function loadGoogle() {
@@ -40,7 +40,7 @@
       ranges(withW).map(r => "ranges=" + encodeURIComponent(r)).join("&") + "&valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER",
       { headers: { Authorization: "Bearer " + state.token } });
     let res = await get(true), withW = true;
-    if (res.status === 400) { res = await get(false); withW = false; } // el Sheet aún no tiene las pestañas de wellness
+    if (res.status === 400) { res = await get(false); withW = false; } // el Sheet aún no tiene las pestañas de wellness/GPS
     if (res.status === 401) { state.token = null; throw new Error("La sesión ha caducado. Vuelve a iniciar sesión."); }
     if (res.status === 403) throw new Error("Tu cuenta de Google no tiene acceso al Sheet central. Pide al administrador que te lo comparta.");
     if (res.status === 404) throw new Error("No se encuentra el Sheet central: revisa SPREADSHEET_ID en config.js.");
@@ -48,7 +48,7 @@
     const js = await res.json(); const vr = js.valueRanges.map(v => v.values || []);
     const raw = { plantilla: vr[0], agenda: vr[1], areas: {} };
     S.areas.forEach((a, i) => raw.areas[a.key] = vr[2 + i]);
-    if (withW) { raw.wellness = vr[2 + S.areas.length]; raw.alias = vr[3 + S.areas.length]; }
+    if (withW) { raw.wellness = vr[2 + S.areas.length]; raw.alias = vr[3 + S.areas.length]; raw.gps = vr[4 + S.areas.length]; }
     return raw;
   }
 
@@ -144,13 +144,13 @@
     const grp = (t, n, col) => h("th", { class: "grp", colspan: n, style: `background:${col}` }, t);
     const thead = h("thead", null,
       h("tr", null, h("th", { class: "sticky" }), grp("Medicina", 2, AREA_COL.medicina), grp("Nutrición", 5, AREA_COL.nutricion),
-        grp("Preparación física", 4, AREA_COL.prep_fisica), grp("Fisio", 1, AREA_COL.fisioterapia), grp("Readapt.", 1, AREA_COL.readaptacion), grp("Entrenadores", 3, AREA_COL.entrenadores)),
-      h("tr", null, ...["Jugador", "Estado", "Adaptación · motivo", "Peso", "Δ peso", "% grasa", "IMO", "Pérdida partido", "Carga sRPE", "ACWR", state.D.hasWellness ? "Wellness (0-100)" : "Wellness", "Molestias",
+        grp("Preparación física", 5, AREA_COL.prep_fisica), grp("Fisio", 1, AREA_COL.fisioterapia), grp("Readapt.", 1, AREA_COL.readaptacion), grp("Entrenadores", 3, AREA_COL.entrenadores)),
+      h("tr", null, ...["Jugador", "Estado", "Adaptación · motivo", "Peso", "Δ peso", "% grasa", "IMO", "Pérdida partido", "Carga sRPE", "GPS semana", "ACWR", state.D.hasWellness ? "Wellness (0-100)" : "Wellness", "Molestias",
         "Tratamientos", "Fase", "Min", "Rend.", "Comentario"].map((t, i) => h("th", { class: i === 0 ? "sticky" : null }, t))));
     const tb = h("tbody");
     let lastPos = null;
     list.forEach(({ p, s }) => {
-      if (p.pos !== lastPos) { tb.append(h("tr", { class: "sec" }, h("td", { class: "sticky" }, p.pos || "Sin posición"), h("td", { colspan: 16 }))); lastPos = p.pos; }
+      if (p.pos !== lastPos) { tb.append(h("tr", { class: "sec" }, h("td", { class: "sticky" }, p.pos || "Sin posición"), h("td", { colspan: 17 }))); lastPos = p.pos; }
       const n = s.nut, f = s.pf;
       tb.append(h("tr", { class: "p" },
         h("td", { class: "sticky" }, h("a", { class: "plink", onclick: () => goPlayer(p.name), href: "#" }, p.name)),
@@ -164,6 +164,8 @@
         h("td", { class: "c" }, n.perdida === null ? "" : pill(M.lvlLoss(n.perdida), pct(n.perdida))),
         h("td", null, f.load === null ? h("span", { class: "muted small" }, "sin datos") : h("div", { title: n1(f.load, 0) + " UA" },
           h("div", { class: "small" }, n1(f.load, 0)), h("div", { class: "bar" }, h("span", { style: `width:${Math.round(100 * f.load / maxLoad)}%` })))),
+        h("td", null, s.gps.n ? h("div", { class: "mini", style: "white-space:nowrap" }, `${n1(s.gps.dist / 1000, 1)} km · HSR ${n1(s.gps.hsr, 0)} m`,
+          s.gps.vmax !== null ? h("br") : null, s.gps.vmax !== null ? `Vmáx ${n1(s.gps.vmax)} km/h` : null) : ""),
         h("td", { class: "c" }, f.acwr === null ? "—" : pill(M.lvlAcwr(f.acwr), n1(f.acwr, 2))),
         h("td", { class: "c" }, wfCell(s)),
         h("td", null, f.molestias ? h("span", null, pill("a", String(f.molestias)), " ", h("span", { class: "mini" }, f.zonas.join(", "))) : ""),
@@ -173,7 +175,7 @@
         h("td", { class: "num" }, s.coach.rend === null ? "" : n1(s.coach.rend)),
         h("td", null, h("div", { class: "mini" }, s.coach.comment))));
     });
-    if (!list.length) tb.append(h("tr", null, h("td", { colspan: 17, class: "empty" }, "No hay jugadores con este filtro.")));
+    if (!list.length) tb.append(h("tr", null, h("td", { colspan: 18, class: "empty" }, "No hay jugadores con este filtro.")));
     app.append(h("div", { class: "tablewrap" }, h("table", { class: "t" }, thead, tb)));
     app.append(h("p", { class: "muted small" }, "Semáforos: % grasa e IMO frente al objetivo de cada jugador (verde ≤1 % de desviación, ámbar 1-5 %, rojo >5 %). ACWR: carga de los últimos 7 días / media semanal de los 28 anteriores (verde 0,8-1,3, rojo >1,5); es solo una referencia de cómo varía la carga, no predice lesiones. Wellness: índice 0-100 del formulario (100 = mejor estado); se compara con la media del propio jugador en los 28 días previos (rojo ≤ -1 DE, ámbar ≤ -0,5 DE) y, si aún no hay suficientes respuestas, con valores absolutos (verde ≥70, rojo <50). Pérdida de peso en partido: verde ≤1 %, rojo >2 %."));
   }
@@ -276,6 +278,28 @@
         { label: "Su media (28 d previos)", data: days.map(() => s.wf && s.wf.base !== null ? s.wf.base : null), borderColor: "#9fb7d9", borderDash: [5, 4], pointRadius: 0, borderWidth: 1.2 }] },
         options: { maintainAspectRatio: false, plugins: { legend: { position: "bottom" } }, scales: { y: { min: 0, max: 100 }, x: { ticks: { maxTicksLimit: 10 } } } } });
     }
+    // GPS
+    if (D.hasGps) {
+      const gp = b.gps, cg = h("canvas");
+      const wks = [...Array(8)].map((_, i) => state.ws - 7 * (7 - i));
+      const wsum = (w, k) => gp.filter(r => r._d >= w && r._d <= w + 6).reduce((t, r) => t + (r[k] || 0), 0);
+      const lastS = gp.filter(r => r._d <= state.ws + 6).slice(-8).reverse();
+      app.append(h("div", { class: "grid two", style: "margin-bottom:14px" },
+        h("div", { class: "card" }, h("h3", null, h("span", { class: "dot", style: "background:var(--pf)" }), "GPS · distancia y alta velocidad por semana"),
+          gp.length ? h("div", { class: "chartbox" }, cg) : h("p", { class: "empty" }, "Sin sesiones de GPS.")),
+        h("div", { class: "card" }, h("h3", null, h("span", { class: "dot", style: "background:var(--pf)" }), "Últimas sesiones GPS",
+          s.gps.vmaxSeason !== null ? h("span", { class: "mini", style: "margin-left:auto" }, `Vmáx temporada ${n1(s.gps.vmaxSeason)} km/h`) : null),
+          lastS.length ? h("div", { style: "overflow-x:auto" }, h("table", { class: "h" },
+            h("thead", null, h("tr", null, ["Fecha", "Sesión", "MD", "Min", "Dist. (m)", "m/min", "HSR (m)", "Acel+dec", "Vmáx", "PL"].map(t => h("th", null, t)))),
+            h("tbody", null, lastS.map(r => h("tr", null, h("td", null, M.fmt(r._d, "short")), h("td", null, r.sesion), h("td", null, r.md),
+              ...["dur", "dist", "mmin", "hsr", "acc"].map(k => h("td", { class: "c" }, r[k] === null ? "" : n1(r[k], 0))),
+              h("td", { class: "c" }, r.vmax === null ? "" : n1(r.vmax)), h("td", { class: "c" }, r.pl === null ? "" : n1(r.pl, 0))))))) : h("p", { class: "empty" }, "Sin sesiones."))));
+      if (gp.length) chart(cg, { data: { labels: wks.map(w => M.fmt(w, "short")), datasets: [
+        { type: "bar", label: "Distancia (m)", data: wks.map(w => wsum(w, "dist")), backgroundColor: wks.map(w => w === state.ws ? "#548235" : "#a9c79a"), yAxisID: "y" },
+        { type: "line", label: "Alta velocidad (m)", data: wks.map(w => wsum(w, "hsr")), borderColor: "#c55a11", backgroundColor: "#c55a11", yAxisID: "y1" }] },
+        options: { maintainAspectRatio: false, plugins: { legend: { position: "bottom" } }, scales: { y: { beginAtZero: true, title: { display: true, text: "Distancia (m)" } },
+          y1: { position: "right", beginAtZero: true, grid: { drawOnChartArea: false }, title: { display: true, text: "HSR (m)" } } } } });
+    }
     // historiales
     const hist = (title, col, rows, cols) => h("div", { class: "card" }, h("h3", null, h("span", { class: "dot", style: "background:" + col }), title),
       rows.length ? h("table", { class: "h" }, h("thead", null, h("tr", null, cols.map(c => h("th", null, c[0])))),
@@ -307,6 +331,21 @@
     });
     app.append(h("div", { class: "tablewrap", style: "margin-bottom:14px" }, h("table", { class: "t heat" },
       h("thead", null, h("tr", null, h("th", { class: "sticky" }, "Jugador"), weeks.map(w => h("th", { class: "c" }, M.fmt(w, "short"))), h("th", null, "ACWR"), h("th", null, "Wellness"))), tb)));
+    // GPS de la semana
+    if (D.hasGps) {
+      const sess = [...new Map(D.gps.filter(r => r._d >= state.ws && r._d <= state.ws + 6).map(r => [r._d, r])).values()];
+      const rowsG = all.filter(x => x.s.gps.n);
+      const mxD = Math.max(1, ...rowsG.map(x => x.s.gps.dist || 0));
+      app.append(h("div", { class: "card", style: "margin-bottom:14px" }, h("h3", null, h("span", { class: "dot", style: "background:var(--pf)" }), "GPS de la semana",
+        h("span", { class: "mini", style: "margin-left:auto" }, sess.length ? "Sesiones: " + sess.map(r => `${M.fmt(r._d, "short")} ${r.md}`).join(" · ") : "Sin sesiones registradas")),
+        rowsG.length ? h("div", { style: "overflow-x:auto" }, h("table", { class: "h" },
+          h("thead", null, h("tr", null, ["Jugador", "Sesiones", "Distancia (m)", "", "m/min medio", "HSR (m)", "Acel+decel", "Vmáx semana", "Vmáx temporada"].map(t => h("th", null, t)))),
+          h("tbody", null, rowsG.map(x => { const g = x.s.gps; return h("tr", null, h("td", null, h("a", { class: "plink", href: "#", onclick: () => goPlayer(x.p.name) }, x.p.name)),
+            h("td", { class: "c" }, String(g.n)), h("td", { class: "c" }, n1(g.dist, 0)),
+            h("td", null, h("div", { class: "bar" }, h("span", { style: `width:${Math.round(100 * (g.dist || 0) / mxD)}%` }))),
+            h("td", { class: "c" }, n1(g.mmin, 0)), h("td", { class: "c" }, n1(g.hsr, 0)), h("td", { class: "c" }, n1(g.acc, 0)),
+            h("td", { class: "c" }, n1(g.vmax)), h("td", { class: "c" }, n1(g.vmaxSeason))); })))) : h("p", { class: "empty" }, "Sin datos de GPS esta semana.")));
+    }
     // gráfico por línea + molestias
     const c = h("canvas");
     const mol = D.areas.prep_fisica.filter(r => r._d >= state.ws && r._d <= state.ws + 6 && M.str(r["Molestia"]) === "Sí").reverse();
