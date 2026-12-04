@@ -1,7 +1,7 @@
 // Configuración del dashboard. Es lo único que hay que editar al desplegar (ver README).
 window.VRAC_CONFIG = {
   // ID de cliente OAuth de Google Cloud (tipo "Aplicación web"). Ejemplo: "1234-abc.apps.googleusercontent.com"
-  CLIENT_ID: "",
+  CLIENT_ID: "51743783923-p2ft2q1q66gk0n445q0pvk4v2i827oh1.apps.googleusercontent.com",
   // ID del Sheet central: la parte de la URL entre /d/ y /edit
   SPREADSHEET_ID: "1XSi1W9K3DxvjOsu7b6tt8qZbiaYwCEzDfqJTjaJpnvM",
   // Umbrales de los semáforos (los mismos que en el Excel)
