@@ -32,7 +32,7 @@
   Chart.defaults.locale = "es-ES"; Chart.defaults.font.family = getComputedStyle(document.body).fontFamily; Chart.defaults.font.size = 11; Chart.defaults.color = "#5f6673";
 
   // ---------- carga de datos ----------
-  const WRANGES = ["Imp_wellness!A1:O4000", "Alias_wellness!A1:C120", "Imp_gps!A1:U6001", "Imp_antropometria!A1:BI450"];
+  const WRANGES = ["Imp_wellness!A1:O4000", "Alias_wellness!A1:C120", "Imp_gps!A1:U6001", "Imp_antropometria!A1:BI450", "Imp_gps_sesiones!A1:E400"];
   function ranges(withW) { return ["Plantilla!A1:L61", "Agenda!A1:G500", ...S.areas.map(a => a.range), ...(withW ? WRANGES : [])]; }
 
   async function loadGoogle() {
@@ -48,7 +48,7 @@
     const js = await res.json(); const vr = js.valueRanges.map(v => v.values || []);
     const raw = { plantilla: vr[0], agenda: vr[1], areas: {} };
     S.areas.forEach((a, i) => raw.areas[a.key] = vr[2 + i]);
-    if (withW) { raw.wellness = vr[2 + S.areas.length]; raw.alias = vr[3 + S.areas.length]; raw.gps = vr[4 + S.areas.length]; raw.antro = vr[5 + S.areas.length]; }
+    if (withW) { raw.wellness = vr[2 + S.areas.length]; raw.alias = vr[3 + S.areas.length]; raw.gps = vr[4 + S.areas.length]; raw.antro = vr[5 + S.areas.length]; raw.sesiones = vr[6 + S.areas.length]; }
     return raw;
   }
 
@@ -111,7 +111,7 @@
     const app = $("app"); app.replaceChildren();
     document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("active", b.dataset.page === state.page));
     if (!state.D) return;
-    ({ equipo: pageEquipo, jugador: pageJugador, carga: pageCarga, composicion: pageComposicion, calendario: pageCalendario })[state.page](app);
+    ({ equipo: pageEquipo, jugador: pageJugador, wellness: pageWellness, carga: pageCarga, composicion: pageComposicion, calendario: pageCalendario })[state.page](app);
   }
   const statuses = () => state.D.players.map(p => ({ p, s: M.status(state.D, p, state.ws) }));
   const filtered = list => list.filter(x => (state.line === "Todos" || x.p.line === state.line) && (!state.q || x.p.name.toLowerCase().includes(state.q.toLowerCase())));
@@ -311,6 +311,53 @@
       hist("Fisioterapia", AREA_COL.fisioterapia, lastN(b.fisioterapia, 6), [["Fecha", dt], ["Región", r => M.str(r["Región"])], ["Tratamiento", r => M.str(r["Tratamiento"])], ["EVA", r => `${M.str(r["EVA pre (0-10)"])} → ${M.str(r["EVA post (0-10)"])}`]]),
       hist("Readaptación", AREA_COL.readaptacion, lastN(b.readaptacion, 5), [["Fecha", dt], ["Fase", r => M.str(r["Fase"])], ["Criterios superados", r => M.str(r["Criterios superados"])], ["Alta prevista", r => M.fmt(M.toDay(r["Alta prevista"]), "short")]]),
       hist("Entrenadores", AREA_COL.entrenadores, lastN(b.entrenadores, 6), [["Fecha", dt], ["Tipo", r => M.str(r["Tipo"])], ["Min", r => M.str(r["Minutos"])], ["Rend.", r => M.str(r["Rendimiento (1-5)"])], ["Comentario", r => M.str(r["Comentario"]) || M.str(r["Foco de mejora"])]])));
+  }
+
+  // ===== WELLNESS DIARIO =====
+  function pageWellness(app) {
+    const D = state.D, W = C.WELLNESS, today = M.todayDay();
+    const end = Math.min(today, state.ws + 6), nd = (C.DAY_TYPE && C.DAY_TYPE.DIAS) || 14;
+    const days = [...Array(nd)].map((_, i) => end - i);
+    app.append(h("h2", { class: "page-title" }, "Wellness diario"),
+      h("p", { class: "page-sub" }, `Del ${M.fmt(end)} hacia atrás. Cada columna es un día; la cabecera resume la sesión según el GPS.`));
+    app.append(h("div", { class: "legend" },
+      h("span", null, h("span", { class: "ty y" }, "Amarillo"), " carga baja"), h("span", null, h("span", { class: "ty o" }, "Naranja"), " carga alta"),
+      h("span", null, h("span", { class: "ty r" }, "Rojo"), " carga alta + contacto / partido"), h("span", null, h("span", { class: "ty n" }, "Sin GPS"), " sin sesión registrada"),
+      h("span", null, "· Celda: índice 0-100 del jugador frente a su media de 28 días ", pill("g", "bien"), " ", pill("a", "↓"), " ", pill("r", "↓↓"))));
+    if (!D.hasWellness) { app.append(h("p", { class: "empty" }, "No hay datos del formulario de wellness (pestaña Imp_wellness del Sheet central).")); return; }
+    app.append(toolbar());
+    const list = filtered(statuses());
+    const types = days.map(d => M.dayType(D, d));
+    const head = h("tr", null, h("th", { class: "sticky" }, "Jugador"), days.map((d, i) => { const t = types[i], dt = M.dayToDate(d);
+      const tip = t.n ? `${t.nombre}${t.md ? " (" + t.md + ")" : ""} · distancia media ${n1(t.dist, 0)} m · alta velocidad ${n1(t.hsr, 0)} m` +
+        (t.idx !== null ? ` · ${n1(t.idx * 100, 0)} % del partido` : "") + (t.contacto ? " · contacto" : "") : "Sin sesión de GPS registrada";
+      return h("th", { class: "day" + (d === today ? " today" : ""), title: tip },
+        h("div", { class: "dt" }, `${M.DAYS[M.weekday(d)]} ${dt.getUTCDate()}/${dt.getUTCMonth() + 1}${d === today ? " · hoy" : ""}`),
+        h("div", { class: "ty " + t.color }, t.md && t.n ? `${t.md} · ${t.label}` : t.label,
+          t.n ? h("div", { class: "sm" }, `${n1(t.dist / 1000, 1)} km · HSR ${n1(t.hsr, 0)} m`) : null)); }));
+    const byDay = name => Object.fromEntries(D.byPlayer[name].wellness.map(r => [r._d, r]));
+    // fila resumen del equipo
+    const teamRow = h("tr", { class: "team" }, h("td", { class: "sticky" }, "Media del equipo"), days.map(d => {
+      const rs = D.wellness.filter(r => r._d === d && r.score !== null);
+      const m = rs.length ? rs.reduce((a, r) => a + r.score, 0) / rs.length : null;
+      return h("td", { class: "wc" }, m === null ? "—" : n1(m, 0), h("span", { class: "z" }, rs.length ? `${rs.length} resp.` : ""));
+    }));
+    const tb = h("tbody", null, teamRow); let lp = null;
+    list.forEach(({ p }) => {
+      if (p.pos !== lp) { tb.append(h("tr", { class: "sec" }, h("td", { class: "sticky" }, p.pos), h("td", { colspan: days.length }))); lp = p.pos; }
+      const map = byDay(p.name), rows = D.byPlayer[p.name].wellness;
+      tb.append(h("tr", { class: "p" }, h("td", { class: "sticky" }, h("a", { class: "plink", href: "#", onclick: () => goPlayer(p.name) }, p.name)),
+        days.map(d => { const r = map[d]; if (!r) return h("td", { class: "wc" }, h("span", { class: "muted small" }, "·"));
+          const nd_ = /^no/i.test(r.avail), zona = /^nada$/i.test(r.zona) ? "" : r.zona;
+          const tip = [`Índice ${n1(r.score, 0)}`, ...W.ITEMS.map(it => `${it.label}: ${r[it.key] ?? "—"}`), r.horas !== null ? `Horas de sueño: ${r.horas}` : "",
+            zona ? `Zona: ${zona}` : "", nd_ ? `NO DISPONIBLE${r.why ? ": " + r.why : ""}` : "", r.com].filter(Boolean).join("\n");
+          return h("td", { class: "wc", title: tip }, r.score === null ? "—" : pill(M.wellDayLevel(rows, r), n1(r.score, 0)),
+            nd_ ? h("span", { class: "z", style: "color:var(--r);font-weight:700" }, "No disp.") : zona ? h("span", { class: "z" }, zona) : null); })));
+    });
+    app.append(h("div", { class: "tablewrap" }, h("table", { class: "t wd" }, h("thead", null, head), tb)));
+    app.append(h("p", { class: "muted small" }, `Tipo de día: distancia y alta velocidad medias del equipo frente a la media de los partidos registrados en el GPS. ` +
+      `Por debajo del ${n1(C.DAY_TYPE.UMBRAL_CARGA * 100, 0)} % = amarillo; por encima, naranja, o rojo si en la pestaña Sesiones del Sheet de GPS se marca contacto. ` +
+      `El partido (MD) siempre es rojo. Se puede fijar el color a mano en esa misma pestaña. Pasa el ratón por una celda para ver cada respuesta.`));
   }
 
   // ===== 3. CARGA =====

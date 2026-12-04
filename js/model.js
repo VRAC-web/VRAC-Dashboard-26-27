@@ -144,12 +144,16 @@
       const sinJ = gv.slice(1).filter(r => r && str(r[G.jug]).startsWith("⚠")).length;
       if (sinJ) warnings.push(`GPS: ${sinJ} filas con nombres que faltan en Alias_GPS (Sheet de GPS)`);
     }
+    // ---- sesiones GPS (contacto / color manual) ----
+    const sesiones = {};
+    (raw.sesiones || []).slice(1).forEach(r => { const d = r && toDay(r[0]); if (d === null || d === undefined) return;
+      sesiones[d] = { nombre: str(r[1]), contacto: /^s/i.test(str(r[2])), manual: str(r[3]).toLowerCase(), notas: str(r[4]) }; });
     const byPlayer = {};
     players.forEach(p => { byPlayer[p.name] = { wellness: [], gps: [] }; S.areas.forEach(a => byPlayer[p.name][a.key] = []); });
     wl.forEach(o => { if (byPlayer[o.player]) byPlayer[o.player].wellness.push(o); });
     gps.forEach(o => { if (byPlayer[o.player]) byPlayer[o.player].gps.push(o); });
     S.areas.forEach(a => areas[a.key].forEach(r => { const n = str(r["Jugador"]); if (byPlayer[n]) byPlayer[n][a.key].push(r); }));
-    return { players, areas, agenda, byPlayer, warnings, wellness: wl, hasWellness: wl.length > 0, gps, hasGps: gps.length > 0 };
+    return { players, areas, agenda, byPlayer, warnings, wellness: wl, hasWellness: wl.length > 0, gps, hasGps: gps.length > 0, sesiones };
   }
 
   // ---- semáforos ----
@@ -254,6 +258,46 @@
     return o;
   }
 
+  // ---- tipo de día según GPS ----
+  function dayType(D, d) {
+    const cfg = window.VRAC_CONFIG.DAY_TYPE, ses = D.sesiones[d] || {};
+    const rows = D.gps.filter(r => r._d === d && (r.dist || 0) > 500);
+    const md = rows.length ? rows[0].md : "";
+    const mean = (rs, k) => { const v = rs.map(r => r[k]).filter(x => x !== null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+    const info = { n: rows.length, md, dist: mean(rows, "dist"), hsr: mean(rows, "hsr"), acc: mean(rows, "acc"), contacto: !!ses.contacto, nombre: ses.nombre || (rows[0] || {}).sesion || "" };
+    const man = { amarillo: "y", naranja: "o", rojo: "r", descanso: "n" }[ses.manual];
+    if (!rows.length) return Object.assign(info, { color: man || "n", label: man ? ses.manual : "Sin GPS", idx: null });
+    const mdRows = D.gps.filter(r => r.md === "MD" && (r.dist || 0) > 500 && r._d < d + 1);
+    const ref = mdRows.length ? mdRows : D.gps.filter(r => r.md === "MD" && (r.dist || 0) > 500);
+    let idx = null;
+    if (ref.length) {
+      const rd = mean(ref, "dist"), rh = mean(ref, "hsr");
+      const parts = [rd ? info.dist / rd : null, rh ? info.hsr / rh : null].filter(x => x !== null);
+      idx = parts.length ? parts.reduce((a, b) => a + b, 0) / parts.length : null;
+    }
+    info.idx = idx;
+    let color;
+    if (man) color = man;
+    else if (md === "MD") color = "r";
+    else if (idx === null) color = "o";
+    else if (idx < cfg.UMBRAL_CARGA) color = "y";
+    else color = info.contacto ? "r" : "o";
+    info.color = color;
+    info.label = { y: "Carga baja", o: "Carga alta", r: md === "MD" ? "Partido" : "Alta + contacto", n: "Descanso" }[color];
+    return info;
+  }
+  // nivel de un valor de wellness de un día frente a la media del jugador en los 28 días previos
+  function wellDayLevel(rows, r) {
+    const W = window.VRAC_CONFIG.WELLNESS, TW = T.wellnessScore, TZ = T.wellnessZ;
+    if (!r || r.score === null) return "n";
+    const base = rows.filter(x => x._d >= r._d - 28 && x._d < r._d && x.score !== null).map(x => x.score);
+    if (base.length >= W.MIN_BASE) {
+      const m = base.reduce((a, b) => a + b, 0) / base.length, sd = Math.sqrt(base.reduce((a, x) => a + (x - m) ** 2, 0) / (base.length - 1));
+      if (sd > 0) { const z = (r.score - m) / sd; return z <= TZ.red ? "r" : z <= TZ.amber ? "a" : "g"; }
+    }
+    return r.score < TW.red ? "r" : r.score < TW.amber ? "a" : "g";
+  }
+
   function mdCode(agenda, d) {
     const matches = agenda.filter(e => e.isMatch).map(e => e.day);
     const next = matches.find(x => x >= d), prev = [...matches].reverse().find(x => x <= d);
@@ -264,5 +308,5 @@
   }
 
   window.VRAC_MODEL = { toDay, dayToDate, todayDay, monday, weekday, fmt, MONTHS, DAYS, num, str, isoWeek, prepare, status, weekLoad,
-    devFrom, lvlDev, lvlAcwr, lvlWell, lvlWf, lvlLoss, lvlMed, mdCode, last };
+    devFrom, lvlDev, lvlAcwr, lvlWell, lvlWf, lvlLoss, lvlMed, mdCode, last, dayType, wellDayLevel };
 })();

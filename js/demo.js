@@ -140,5 +140,7 @@ window.VRAC_DEMO = function () {
         ri(1, 15), ri(15, 60), "", ri(20, 120), Math.round(dist / 10), "", rf(24, 33), ri(0, 40), ""]);
     });
   });
-  return { plantilla, objetivos: [S.objCols], agenda: ag, areas, wellness, alias, gps };
+  const sesiones = [["Fecha", "Sesión", "Contacto (Sí/No)", "Color manual (opcional)", "Notas"]];
+  for (let w = 7; w >= 0; w--) sesiones.push([mon - 7 * w + 3, "Entrenamiento", "Sí", "", ""]);
+  return { plantilla, objetivos: [S.objCols], agenda: ag, areas, wellness, alias, gps, sesiones };
 };

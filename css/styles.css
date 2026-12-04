@@ -147,3 +147,15 @@ table.heat td.hm { text-align: center; font-variant-numeric: tabular-nums; font-
 @media print {
   .tabs, .top-controls, .foot { display: none; }
 }
+
+/* wellness diario */
+table.wd th.day { min-width: 92px; text-align: center; vertical-align: top; padding: 6px 4px; }
+table.wd th.day .dt { font-size: 11px; color: var(--muted); text-transform: none; letter-spacing: 0; }
+table.wd th.day .ty { margin-top: 4px; border-radius: 6px; padding: 4px 2px; font-size: 10.5px; font-weight: 700; text-transform: none; letter-spacing: 0; line-height: 1.2; }
+table.wd th.day .sm { font-size: 10px; font-weight: 500; opacity: .85; margin-top: 2px; }
+.ty.y { background: #fff3bf; color: #7a5d00; } .ty.o { background: #ffd8a8; color: #9a4400; } .ty.r { background: #ffc9c9; color: #a61e1e; } .ty.n { background: var(--n-bg); color: var(--n); }
+table.wd th.day.today .dt { color: var(--vrac); font-weight: 800; }
+table.wd td.wc { text-align: center; padding: 6px 4px; }
+table.wd td.wc .z { font-size: 10px; color: var(--muted); display: block; margin-top: 2px; max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-left: auto; margin-right: auto; }
+table.wd tr.team td { background: #fafbfc; font-weight: 700; }
+.legend .ty { display: inline-block; padding: 2px 8px; border-radius: 6px; font-weight: 700; font-size: 11px; }

@@ -13,6 +13,12 @@ window.VRAC_CONFIG = {
     wellnessScore: { red: 50, amber: 70 },      // índice 0-100 (100 = mejor): <50 rojo, 50-69 ámbar, ≥70 verde
     wellnessZ: { red: -1, amber: -0.5 }         // frente a la media del propio jugador (28 días previos), en desviaciones típicas
   },
+  // Tipo de día según el GPS (cabecera de la página Wellness diario).
+  // Índice de carga del día = media de (distancia media del equipo / la de partido) y (alta velocidad media / la de partido),
+  // tomando como referencia la media de los partidos (código MD) registrados en el GPS.
+  // Amarillo = carga baja (< UMBRAL_CARGA); Naranja = carga alta sin contacto; Rojo = carga alta con contacto o partido.
+  // El contacto (y, si se quiere, el color a mano) se marcan en la pestaña Sesiones del Sheet de GPS.
+  DAY_TYPE: { UMBRAL_CARGA: 0.5, DIAS: 14 },
   // Formulario de wellness de los jugadores (pestañas Imp_wellness y Alias_wellness del Sheet central).
   // ESCALA_MAX: puntuación máxima de cada pregunta (10 ahora; poner 5 cuando el formulario pase a 1-5).
   // Cada pregunta se localiza por palabras de su encabezado; "mejor" indica qué extremo es el estado bueno.
