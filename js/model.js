@@ -74,6 +74,21 @@
       ok.sort((x, y) => x._d - y._d || x._i - y._i);
       areas[a.key] = ok;
     });
+    // ---- antropometría ISAK (pestaña Antropometria del Sheet de Nutrición, mismo formato que la plantilla de Guillermo) ----
+    // Posiciones fijas de columna: A nombre, E fecha valoración, G peso, AE % grasa, AG masa muscular, AI IMO, AJ Σ8, BI jugador (Plantilla)
+    const av = raw.antro || [];
+    let nAntro = 0; const antroUnknown = new Set();
+    for (let i = 1; i < av.length; i++) {
+      const r = av[i]; if (!r) continue;
+      const pl = str(r[60]) || str(r[0]), d = toDay(r[4]);
+      if (!pl || d === null) continue;
+      if (!names.has(pl)) { antroUnknown.add(pl); continue; }
+      areas.nutricion.push({ _i: 100000 + i, _d: d, "Fecha": d, "Jugador": pl, "Tipo registro": "Antropometría ISAK",
+        "Peso (kg)": num(r[6]), "% grasa": num(r[30]), "Masa muscular (kg)": num(r[32]), "IMO": num(r[34]), "Σ8 pliegues (mm)": num(r[35]) });
+      nAntro++;
+    }
+    if (antroUnknown.size) warnings.push(`Antropometría: nombres que no están en la Plantilla (añádelos en Antropometria!BK:BL): ${[...antroUnknown].join(", ")}`);
+    if (nAntro) areas.nutricion.sort((x, y) => x._d - y._d || x._i - y._i);
     const agenda = rowsToObjects(raw.agenda, S.agenda).filter(r => toDay(r["Fecha"]) !== null).map(r => ({
       day: toDay(r["Fecha"]), hour: r["Hora"], type: str(r["Tipo"]), desc: str(r["Descripción"]), area: str(r["Área"]), place: str(r["Lugar"]),
       isMatch: str(r["Tipo"]).toLowerCase().startsWith("partido")

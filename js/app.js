@@ -32,7 +32,7 @@
   Chart.defaults.locale = "es-ES"; Chart.defaults.font.family = getComputedStyle(document.body).fontFamily; Chart.defaults.font.size = 11; Chart.defaults.color = "#5f6673";
 
   // ---------- carga de datos ----------
-  const WRANGES = ["Imp_wellness!A1:O4000", "Alias_wellness!A1:C120", "Imp_gps!A1:U6001"];
+  const WRANGES = ["Imp_wellness!A1:O4000", "Alias_wellness!A1:C120", "Imp_gps!A1:U6001", "Imp_antropometria!A1:BI450"];
   function ranges(withW) { return ["Plantilla!A1:L61", "Agenda!A1:G500", ...S.areas.map(a => a.range), ...(withW ? WRANGES : [])]; }
 
   async function loadGoogle() {
@@ -48,7 +48,7 @@
     const js = await res.json(); const vr = js.valueRanges.map(v => v.values || []);
     const raw = { plantilla: vr[0], agenda: vr[1], areas: {} };
     S.areas.forEach((a, i) => raw.areas[a.key] = vr[2 + i]);
-    if (withW) { raw.wellness = vr[2 + S.areas.length]; raw.alias = vr[3 + S.areas.length]; raw.gps = vr[4 + S.areas.length]; }
+    if (withW) { raw.wellness = vr[2 + S.areas.length]; raw.alias = vr[3 + S.areas.length]; raw.gps = vr[4 + S.areas.length]; raw.antro = vr[5 + S.areas.length]; }
     return raw;
   }
 
