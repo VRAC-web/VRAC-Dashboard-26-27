@@ -331,7 +331,8 @@ window.VRAC_SCHEMA = {
   "Obj. % grasa mín",
   "Obj. % grasa máx",
   "Obj. Σ8 máx",
-  "Observaciones"
+  "Observaciones",
+  "Foto (URL)"
  ],
  "objCols": [
   "Posición",

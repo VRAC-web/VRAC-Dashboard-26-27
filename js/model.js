@@ -49,6 +49,12 @@
     return out;
   }
 
+  // Enlace de foto: solo https. Un enlace de Google Drive se convierte a su miniatura (se ve con la sesión de Google del usuario).
+  function fotoUrl(v) {
+    const u = str(v); if (!/^https:\/\//i.test(u)) return "";
+    const m = u.match(/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?(?:export=\w+&)?id=)([\w-]{20,})/);
+    return m ? `https://drive.google.com/thumbnail?id=${m[1]}&sz=w200` : u;
+  }
   function prepare(raw) {
     // raw: {plantilla, objetivos, agenda, areas:{key: values}}
     const warnings = [];
@@ -59,6 +65,7 @@
     const players = plant.filter(p => str(p["Jugador"])).map((p, i) => ({
       name: str(p["Jugador"]), dorsal: str(p["Dorsal"]), pos: str(p["Posición"]),
       line: str(p["Línea"]) || lineOf[str(p["Posición"])] || "", birth: toDay(p["Fecha nacimiento"]), height: num(p["Altura (cm)"]),
+      foto: fotoUrl(p["Foto (URL)"]),
       obj: { imoMin: num(p["Obj. IMO mín"]), imoMax: num(p["Obj. IMO máx"]), fatMin: num(p["Obj. % grasa mín"]),
              fatMax: num(p["Obj. % grasa máx"]), s8Max: num(p["Obj. Σ8 máx"]) },
       order: (posOrder[str(p["Posición"])] ?? 99) * 1000 + i

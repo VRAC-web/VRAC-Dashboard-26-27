@@ -33,7 +33,7 @@
 
   // ---------- carga de datos ----------
   const WRANGES = ["Imp_wellness!A1:O4000", "Alias_wellness!A1:C120", "Imp_gps!A1:U6001", "Imp_antropometria!A1:BI450", "Imp_gps_sesiones!A1:E400"];
-  function ranges(withW) { return ["Plantilla!A1:L61", "Agenda!A1:G500", ...S.areas.map(a => a.range), ...(withW ? WRANGES : [])]; }
+  function ranges(withW) { return ["Plantilla!A1:M61", "Agenda!A1:G500", ...S.areas.map(a => a.range), ...(withW ? WRANGES : [])]; }
 
   async function loadGoogle() {
     const get = withW => fetch(`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(C.SPREADSHEET_ID)}/values:batchGet?` +
@@ -181,13 +181,20 @@
     let lastPos = null;
     list.forEach(({ p, s }) => {
       if (p.pos !== lastPos) { tb.append(h("tr", { class: "sec" }, h("td", { class: "sticky" }, p.pos || "Sin posición"), h("td", { colspan: ncols }))); lastPos = p.pos; }
-      tb.append(h("tr", { class: "p" }, h("td", { class: "sticky" }, h("a", { class: "plink", onclick: () => goPlayer(p.name), href: "#" }, p.name)),
+      tb.append(h("tr", { class: "p" }, h("td", { class: "sticky" }, pname(p)),
         COLS.flatMap(g => g[2].map(c => c[1](s)))));
     });
     if (!list.length) tb.append(h("tr", null, h("td", { colspan: ncols + 1, class: "empty" }, "No hay jugadores con este filtro.")));
     app.append(h("div", { class: "tablewrap" }, h("table", { class: "t" }, thead, tb)));
     app.append(h("p", { class: "muted small" }, "Semáforos: % grasa e IMO frente al objetivo de cada jugador (verde ≤1 % de desviación, ámbar 1-5 %, rojo >5 %). ACWR: carga de los últimos 7 días / media semanal de los 28 anteriores (verde 0,8-1,3, rojo >1,5); es solo una referencia de cómo varía la carga, no predice lesiones. Wellness: índice 0-100 del formulario (100 = mejor estado); se compara con la media del propio jugador en los 28 días previos (rojo ≤ -1 DE, ámbar ≤ -0,5 DE) y, si aún no hay suficientes respuestas, con valores absolutos (verde ≥70, rojo <50). Pérdida de peso en partido: verde ≤1 %, rojo >2 %."));
   }
+  const initials = name => name.split(" ").filter(Boolean).map(w => w[0]).slice(0, 2).join("").toUpperCase();
+  function avatar(p, size = 26) {
+    const el = h("span", { class: "av", style: `width:${size}px;height:${size}px;font-size:${Math.round(size * 0.38)}px` }, initials(p.name));
+    if (p.foto) { const img = h("img", { src: p.foto, alt: "", loading: "lazy", referrerpolicy: "no-referrer" }); img.onerror = () => img.remove(); el.append(img); }
+    return el;
+  }
+  const pname = (p, extra) => h("a", { class: "plink", href: "#", onclick: e => { e.preventDefault(); goPlayer(p.name); } }, avatar(p), h("span", null, p.name), extra || null);
   function wfCell(s) {
     if (!s.wf) return s.pf.well === null ? "—" : pill(M.lvlWell(s.pf.well), n1(s.pf.well));
     const w = s.wf;
@@ -208,7 +215,7 @@
     if (!p) { app.append(h("p", { class: "empty" }, "No hay jugadores en la Plantilla.")); return; }
     const s = M.status(D, p, state.ws), b = D.byPlayer[p.name];
     app.append(h("div", { class: "card", style: "margin-bottom:14px" }, h("div", { class: "phead" },
-      h("div", { class: "avatar" }, p.dorsal || p.name.split(" ").map(w => w[0]).slice(0, 2).join("")),
+      avatar(p, 64),
       h("div", { style: "flex:1;min-width:200px" }, h("div", { class: "pname" }, p.name),
         h("div", { class: "pmeta" }, [p.pos, p.line, age(p.birth) !== null ? age(p.birth) + " años" : "", p.height ? n1(p.height, 0) + " cm" : ""].filter(Boolean).join(" · "))),
       h("div", null, pill(M.lvlMed(s.med.estado), s.med.estado), s.med.estado !== "Apto" && s.med.adapt ? h("div", { class: "mini", style: "margin-top:4px" }, [s.med.adapt, s.med.motivo].filter(Boolean).join(" · ")) : null,
@@ -355,7 +362,7 @@
     list.forEach(({ p }) => {
       if (p.pos !== lp) { tb.append(h("tr", { class: "sec" }, h("td", { class: "sticky" }, p.pos), h("td", { colspan: days.length }))); lp = p.pos; }
       const map = byDay(p.name), rows = D.byPlayer[p.name].wellness;
-      tb.append(h("tr", { class: "p" }, h("td", { class: "sticky" }, h("a", { class: "plink", href: "#", onclick: () => goPlayer(p.name) }, p.name)),
+      tb.append(h("tr", { class: "p" }, h("td", { class: "sticky" }, pname(p)),
         days.map(d => { const r = map[d]; if (!r) return h("td", { class: "wc" }, h("span", { class: "muted small" }, "·"));
           const nd_ = /^no/i.test(r.avail), zona = /^nada$/i.test(r.zona) ? "" : r.zona;
           const tip = [`Índice ${n1(r.score, 0)}`, ...W.ITEMS.map(it => `${it.label}: ${r[it.key] ?? "—"}`), r.horas !== null ? `Horas de sueño: ${r.horas}` : "",
@@ -391,7 +398,7 @@
     all.forEach(({ p, s }) => {
       if (p.pos !== lp) { tb.append(h("tr", { class: "sec" }, h("td", { class: "sticky" }, p.pos), h("td", { colspan: ncol }))); lp = p.pos; }
       const rs = byP[p.name], g = s.gps;
-      tb.append(h("tr", { class: "p" }, h("td", { class: "sticky" }, h("a", { class: "plink", href: "#", onclick: () => goPlayer(p.name) }, p.name)),
+      tb.append(h("tr", { class: "p" }, h("td", { class: "sticky" }, pname(p)),
         dates.flatMap(d => { const r = rs[d];
           return SUB.map(([, k], i) => h("td", { class: "num", style: i === 0 ? sep : null, title: r ? `${r.sesion} · ${val(r.dur)} min · ${val(r.mmin)} m/min${r.vmax !== null ? " · Vmáx " + val(r.vmax, 1) : ""}` : null },
             r ? (k === "dist" ? h("strong", null, val(r[k])) : val(r[k])) : h("span", { class: "muted small" }, "—"))); }),
@@ -467,7 +474,7 @@
     app.append(h("div", { class: "tablewrap" }, h("table", { class: "t" },
       h("thead", null, h("tr", null, ["Jugador", "Posición", "Medición", "Peso", "% grasa", "IMO", "Σ8 pliegues", "Masa muscular"].map((t, i) => h("th", { class: i === 0 ? "sticky" : null }, t)))),
       h("tbody", null, rows.map(x => { const n = x.s.nut, o = x.p.obj; return h("tr", { class: "p" },
-        h("td", { class: "sticky" }, h("a", { class: "plink", href: "#", onclick: () => goPlayer(x.p.name) }, x.p.name)), h("td", null, x.p.pos), h("td", null, M.fmt(n.fecha)),
+        h("td", { class: "sticky" }, pname(x.p)), h("td", null, x.p.pos), h("td", null, M.fmt(n.fecha)),
         h("td", { class: "num" }, n1(n.peso)), cell(n.grasa, 1, n.devGrasa, objTxt(o.fatMin, o.fatMax, 0)), cell(n.imo, 2, n.devImo, objTxt(o.imoMin, o.imoMax)),
         cell(n.s8, 1, n.devS8, objTxt(null, o.s8Max, 0)), h("td", { class: "num" }, n1(n.mm))); })))));
   }
