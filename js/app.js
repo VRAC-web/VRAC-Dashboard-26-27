@@ -29,7 +29,7 @@
   function banner(msg, err) { const b = $("banner"); if (!msg) { b.hidden = true; return; } b.hidden = false; b.className = "banner" + (err ? " err" : ""); b.textContent = msg; }
   function clearCharts() { while (charts.length) charts.pop().destroy(); }
   function chart(canvas, cfg) { const c = new Chart(canvas, cfg); charts.push(c); return c; }
-  Chart.defaults.locale = "es-ES"; Chart.defaults.font.family = getComputedStyle(document.body).fontFamily; Chart.defaults.font.size = 11; Chart.defaults.color = "#5f6673";
+  Chart.defaults.locale = "es-ES"; Chart.defaults.font.family = "Barlow, 'Segoe UI', Roboto, Arial, sans-serif"; Chart.defaults.font.size = 11; Chart.defaults.color = "#5f6673";
 
   // ---------- carga de datos ----------
   const WRANGES = ["Imp_wellness!A1:O4000", "Alias_wellness!A1:C120", "Imp_gps!A1:U6001", "Imp_antropometria!A1:BI450", "Imp_gps_sesiones!A1:E400"];
@@ -60,6 +60,7 @@
       if (!state.player || !state.D.players.some(p => p.name === state.player)) state.player = state.D.players[0] ? state.D.players[0].name : null;
       if (state.D.warnings.length && !DEMO) banner("Avisos de datos: " + state.D.warnings.join(" · "));
       $("dataInfo").textContent = `${state.D.players.length} jugadores · datos leídos a las ${state.loadedAt.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" })}`;
+      $("updInfo").textContent = `Datos actualizados: ${state.loadedAt.toLocaleDateString("es-ES")} ${state.loadedAt.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" })}`;
       render();
     } catch (e) { banner(e.message, true); if (!state.token && !DEMO) setAuthUI(false); }
   }
@@ -67,7 +68,7 @@
   // ---------- autenticación Google (solo lectura) ----------
   let tokenClient = null;
   function setAuthUI(on) {
-    $("authBtn").textContent = on ? "Cerrar sesión" : "Iniciar sesión";
+    $("authBtn").querySelector("span").textContent = on ? "Cerrar sesión" : "Iniciar sesión";
     $("refreshBtn").disabled = !on && !DEMO;
   }
   function loadGis() {
@@ -515,27 +516,34 @@
     // ---- 2. IMO frente a Σ8 pliegues (barras + línea) ----
     const ord = [...all].filter(x => x.s.nut.s8 !== null || x.s.nut.imo !== null).sort((a, b) => a.p.order - b.p.order);
     const c2 = h("canvas");
-    app.append(h("div", { class: "card", style: "margin-bottom:14px" }, h("h3", null, "IMO frente a sumatorio de 8 pliegues"),
-      h("p", { class: "muted small", style: "margin:2px 0 8px" }, "Barras: Σ8 pliegues (mm, eje izquierdo; la marca gris es su máximo objetivo). Puntos: IMO (eje derecho; la banda es su rango objetivo)."),
-      h("div", { class: "chartbox", style: "height:400px" }, c2)));
+    const LV = { g: "#7fb685", a: "#e3b23c", r: "#d4793f", n: "#c9cdc6" };
+    app.append(h("div", { class: "card", style: "margin-bottom:14px" }, h("h3", null, "IMO por jugador · Sumatorio de pliegues"),
+      h("p", { class: "muted small", style: "margin:2px 0 4px" }, "Usa la medición más reciente de cada jugador. Barras: IMO (eje izquierdo), coloreadas frente a su objetivo. Línea: Σ8 pliegues (mm, eje derecho)."),
+      h("p", { class: "small", style: "margin:0 0 8px;display:flex;gap:14px;flex-wrap:wrap" },
+        ...[["g", "IMO en objetivo"], ["a", "cerca (≤5 %)"], ["r", "fuera (>5 %)"]].map(([k, t]) => h("span", null, h("span", { style: `display:inline-block;width:10px;height:10px;border-radius:2px;background:${LV[k]};margin-right:5px` }), t)),
+        h("span", null, h("span", { style: "display:inline-block;width:14px;height:2px;background:#9a6b3f;vertical-align:middle;margin-right:5px" }), "Σ8 pliegues")),
+      h("div", { class: "chartbox", style: "height:420px" }, c2)));
     const short = n => { const w = n.split(" "); return w.length > 1 ? `${w[0]} ${w[1][0]}.` : n; };
-    chart(c2, { data: { labels: ord.map(x => short(x.p.name)), datasets: [
-      { type: "bar", label: "Σ8 pliegues (mm)", data: ord.map(x => x.s.nut.s8), yAxisID: "y", order: 3,
-        backgroundColor: ord.map(x => x.p.line === "Delantero" ? "rgba(11,60,140,.55)" : "rgba(224,138,44,.6)"), borderRadius: 3 },
-      { type: "line", label: "Máx. Σ8 objetivo", data: ord.map(x => x.p.obj.s8Max), yAxisID: "y", order: 2, showLine: false,
-        pointStyle: "line", pointRadius: 9, pointBorderWidth: 2.5, borderColor: "#7a8290", backgroundColor: "#7a8290" },
-      { type: "line", label: "IMO rango objetivo", data: ord.map(x => x.p.obj.imoMax), yAxisID: "y1", order: 1, borderColor: "rgba(31,107,51,.0)",
-        backgroundColor: "rgba(31,107,51,.12)", pointRadius: 0, fill: "+1", stepped: "middle" },
-      { type: "line", label: "IMO objetivo mín.", data: ord.map(x => x.p.obj.imoMin), yAxisID: "y1", order: 1, borderColor: "rgba(31,107,51,.0)", pointRadius: 0, stepped: "middle" },
-      { type: "line", label: "IMO", data: ord.map(x => x.s.nut.imo), yAxisID: "y1", order: 0, borderColor: "#1f6b33", backgroundColor: "#1f6b33",
-        pointRadius: 4.5, pointHoverRadius: 6, borderWidth: 0, showLine: false } ] },
-      options: { maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
-        plugins: { legend: { position: "bottom", labels: { filter: it => !/objetivo mín/.test(it.text) } },
+    // etiquetas de valor sobre barras y puntos
+    const labelPlugin = { id: "valLabels", afterDatasetsDraw(ch) { const { ctx } = ch; ctx.save(); ctx.font = "600 10px " + Chart.defaults.font.family; ctx.textAlign = "center";
+      ch.data.datasets.forEach((ds, i) => { if (!ch.isDatasetVisible(i)) return; const meta = ch.getDatasetMeta(i);
+        meta.data.forEach((el, j) => { const v = ds.data[j]; if (v === null || v === undefined) return;
+          if (ds.type === "bar") { ctx.fillStyle = "#24301f"; ctx.fillText(n1(v, 2), el.x, el.y + 13); }
+          else { ctx.fillStyle = "#7a4f2a"; ctx.fillText(n1(v, 0), el.x, el.y - 8); } }); });
+      ctx.restore(); } };
+    chart(c2, { plugins: [labelPlugin], data: { labels: ord.map(x => short(x.p.name)), datasets: [
+      { type: "line", label: "Σ8 pliegues (mm)", data: ord.map(x => x.s.nut.s8), yAxisID: "y1", order: 0, borderColor: "#9a6b3f", backgroundColor: "#9a6b3f",
+        borderWidth: 2, pointRadius: 3.5, pointHoverRadius: 5, tension: 0.25, spanGaps: true },
+      { type: "bar", label: "IMO", data: ord.map(x => x.s.nut.imo), yAxisID: "y", order: 1,
+        backgroundColor: ord.map(x => LV[M.lvlDev(x.s.nut.devImo)] || LV.n), borderRadius: 6, borderSkipped: false, categoryPercentage: 0.86, barPercentage: 0.9 } ] },
+      options: { maintainAspectRatio: false, interaction: { mode: "index", intersect: false }, layout: { padding: { top: 14 } },
+        plugins: { legend: { display: false },
           tooltip: { callbacks: { title: it => ord[it[0].dataIndex].p.name + " · " + ord[it[0].dataIndex].p.pos,
-            label: ctx => ctx.raw === null || ctx.raw === undefined ? null : `${ctx.dataset.label}: ${n1(ctx.raw, /IMO/.test(ctx.dataset.label) ? 2 : 0)}` } } },
-        scales: { x: { ticks: { autoSkip: false, maxRotation: 70, minRotation: 50, font: { size: 10 } }, grid: { display: false } },
-          y: { position: "left", beginAtZero: true, title: { display: true, text: "Σ8 pliegues (mm)" } },
-          y1: { position: "right", suggestedMin: 3, suggestedMax: 4.8, grid: { drawOnChartArea: false }, title: { display: true, text: "IMO" } } } } });
+            label: ctx => { const x = ord[ctx.dataIndex]; if (ctx.raw === null || ctx.raw === undefined) return null;
+              return ctx.dataset.type === "bar" ? `IMO ${n1(ctx.raw, 2)} (obj. ${objTxt(x.p.obj.imoMin, x.p.obj.imoMax) || "—"})` : `Σ8 ${n1(ctx.raw, 0)} mm (máx. ${x.p.obj.s8Max === null ? "—" : n1(x.p.obj.s8Max, 0)})`; } } } },
+        scales: { x: { ticks: { autoSkip: false, maxRotation: 70, minRotation: 50, font: { size: 10.5 } }, grid: { display: false } },
+          y: { position: "left", beginAtZero: true, suggestedMax: 5.5, title: { display: true, text: "IMO" }, grid: { color: "#eceee9" } },
+          y1: { position: "right", beginAtZero: true, suggestedMax: 160, grid: { drawOnChartArea: false }, title: { display: true, text: "Σ8 pliegues (mm)" } } } } });
 
     // ---- 3. tablas acumuladas por línea ----
     const hist = name => D.byPlayer[name].nutricion.filter(r => r._d <= we);

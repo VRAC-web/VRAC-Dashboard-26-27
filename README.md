@@ -107,3 +107,7 @@ Sheet **VRAC_GPS** (pestaña Registro: una fila por jugador y sesión). El prepa
 | `js/app.js` | Inicio de sesión, lectura de la API y las 5 páginas |
 | `js/demo.js` | Datos ficticios para `?demo=1` |
 | `vendor/chart.umd.min.js` | Chart.js 4.6.2 (licencia MIT) |
+
+## Tipografías e iconos
+
+Barlow, Barlow Condensed e IBM Plex Mono (SIL Open Font License), servidas desde `assets/fonts`. Iconos de Lucide (licencia ISC), incrustados en `index.html`.
