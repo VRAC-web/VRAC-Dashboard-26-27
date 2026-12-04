@@ -475,28 +475,128 @@
 
   // ===== 4. COMPOSICIÓN =====
   function pageComposicion(app) {
+    const D = state.D, we = state.ws + 6;
     const all = filtered(statuses()).filter(x => x.s.nut.grasa !== null || x.s.nut.imo !== null);
-    app.append(h("h2", { class: "page-title" }, "Composición corporal"), h("p", { class: "page-sub" }, "Última medición de cada jugador frente a su objetivo"));
+    app.append(h("h2", { class: "page-title" }, "Composición corporal"), h("p", { class: "page-sub" }, "Última medición de cada jugador frente a su objetivo, y su evolución desde la primera medición"));
     app.append(toolbar());
     const lv = x => [x.s.nut.devGrasa, x.s.nut.devImo, x.s.nut.devS8];
     const worst = x => Math.max(...lv(x).map(d => d ?? 0));
     const inObj = all.filter(x => worst(x) <= C.THRESHOLDS.objective.amber).length;
     app.append(h("div", { class: "grid kpis" }, kpi("g", "Dentro de objetivo", inObj), kpi("a", "Cerca (≤5 %)", all.filter(x => worst(x) > C.THRESHOLDS.objective.amber && worst(x) <= C.THRESHOLDS.objective.red).length),
       kpi("r", "Fuera (>5 %)", all.filter(x => worst(x) > C.THRESHOLDS.objective.red).length), kpi("n", "Medidos", all.length)));
+    const LINES = [["Delantero", "Delanteros", "#0b3c8c", "rgba(11,60,140,.10)"], ["Tres cuartos", "Tres cuartos", "#e08a2c", "rgba(224,138,44,.14)"]];
+    // zona recomendada por línea = envolvente de los objetivos de las posiciones de esa línea
+    const zone = line => { const ps = D.players.filter(p => p.line === line).map(p => p.obj);
+      const mn = k => { const v = ps.map(o => o[k]).filter(x => x !== null); return v.length ? Math.min(...v) : null; };
+      const mx = k => { const v = ps.map(o => o[k]).filter(x => x !== null); return v.length ? Math.max(...v) : null; };
+      return { fMin: mn("fatMin"), fMax: mx("fatMax"), iMin: mn("imoMin"), iMax: mx("imoMax"), s8Max: mx("s8Max") }; };
+    const Z = Object.fromEntries(LINES.map(([l]) => [l, zone(l)]));
+
+    // ---- 1. % grasa frente a IMO con zonas sombreadas ----
     const c = h("canvas");
-    app.append(h("div", { class: "card", style: "margin-bottom:14px" }, h("h3", null, "% grasa frente a IMO"), h("div", { class: "chartbox", style: "height:340px" }, c)));
+    app.append(h("div", { class: "card", style: "margin-bottom:14px" }, h("h3", null, "% grasa frente a IMO"),
+      h("p", { class: "muted small", style: "margin:2px 0 8px" }, LINES.map(([l, lab]) => { const z = Z[l];
+        return `${lab}: zona objetivo ${n1(z.fMin ?? 0, 0)}–${n1(z.fMax, 0)} % grasa · IMO ${n1(z.iMin, 2)}–${n1(z.iMax, 2)}`; }).join("   ·   ")),
+      h("div", { class: "chartbox", style: "height:380px" }, c)));
     const pts = l => all.filter(x => x.p.line === l && x.s.nut.grasa !== null && x.s.nut.imo !== null).map(x => ({ x: x.s.nut.grasa, y: x.s.nut.imo, name: x.p.name }));
-    chart(c, { type: "scatter", data: { datasets: [{ label: "Delanteros", data: pts("Delantero"), backgroundColor: "#0b3c8c", pointRadius: 5 }, { label: "Tres cuartos", data: pts("Tres cuartos"), backgroundColor: "#e08a2c", pointRadius: 5 }] },
+    const zonePlugin = { id: "zonas", beforeDatasetsDraw(ch) { const { ctx, chartArea: A, scales: { x, y } } = ch; ctx.save();
+      ctx.beginPath(); ctx.rect(A.left, A.top, A.right - A.left, A.bottom - A.top); ctx.clip();
+      LINES.forEach(([l, lab, col, fill], i) => { if (!ch.isDatasetVisible(i)) return; const z = Z[l]; if (z.iMin === null || z.fMax === null) return;
+        const x0 = x.getPixelForValue(z.fMin ?? x.min), x1 = x.getPixelForValue(z.fMax), y0 = y.getPixelForValue(z.iMax), y1 = y.getPixelForValue(z.iMin);
+        ctx.fillStyle = fill; ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+        ctx.setLineDash([5, 4]); ctx.strokeStyle = col; ctx.lineWidth = 1.2; ctx.strokeRect(x0, y0, x1 - x0, y1 - y0); ctx.setLineDash([]);
+        ctx.fillStyle = col; ctx.font = "600 11px " + Chart.defaults.font.family; ctx.fillText("Zona " + lab.toLowerCase(), x0 + 6, y0 + 14); });
+      ctx.restore(); } };
+    chart(c, { type: "scatter", plugins: [zonePlugin],
+      data: { datasets: LINES.map(([l, lab, col]) => ({ label: lab, data: pts(l), backgroundColor: col, pointRadius: 5, pointHoverRadius: 7 })) },
       options: { maintainAspectRatio: false, plugins: { legend: { position: "bottom" }, tooltip: { callbacks: { label: ctx => `${ctx.raw.name}: ${n1(ctx.raw.x)} % grasa · IMO ${n1(ctx.raw.y, 2)}` } } },
-        scales: { x: { title: { display: true, text: "% grasa (Yuhasz)" } }, y: { title: { display: true, text: "IMO" } } } } });
-    const rows = [...all].sort((a, b) => worst(b) - worst(a));
-    const cell = (v, d, dev, obj) => h("td", { class: "c" }, v === null ? "—" : h("span", null, pill(M.lvlDev(dev), n1(v, d)), h("div", { class: "mini" }, obj ? "obj. " + obj : "")));
-    app.append(h("div", { class: "tablewrap" }, h("table", { class: "t" },
-      h("thead", null, h("tr", null, ["Jugador", "Posición", "Medición", "Peso", "% grasa", "IMO", "Σ8 pliegues", "Masa muscular"].map((t, i) => h("th", { class: i === 0 ? "sticky" : null }, t)))),
-      h("tbody", null, rows.map(x => { const n = x.s.nut, o = x.p.obj; return h("tr", { class: "p" },
-        h("td", { class: "sticky" }, pname(x.p)), h("td", null, x.p.pos), h("td", null, M.fmt(n.fecha)),
-        h("td", { class: "num" }, n1(n.peso)), cell(n.grasa, 1, n.devGrasa, objTxt(o.fatMin, o.fatMax, 0)), cell(n.imo, 2, n.devImo, objTxt(o.imoMin, o.imoMax)),
-        cell(n.s8, 1, n.devS8, objTxt(null, o.s8Max, 0)), h("td", { class: "num" }, n1(n.mm))); })))));
+        scales: { x: { title: { display: true, text: "% grasa (Yuhasz)" }, suggestedMin: 4, suggestedMax: 22 }, y: { title: { display: true, text: "IMO" }, suggestedMin: 3, suggestedMax: 4.8 } } } });
+
+    // ---- 2. IMO frente a Σ8 pliegues (barras + línea) ----
+    const ord = [...all].filter(x => x.s.nut.s8 !== null || x.s.nut.imo !== null).sort((a, b) => a.p.order - b.p.order);
+    const c2 = h("canvas");
+    app.append(h("div", { class: "card", style: "margin-bottom:14px" }, h("h3", null, "IMO frente a sumatorio de 8 pliegues"),
+      h("p", { class: "muted small", style: "margin:2px 0 8px" }, "Barras: Σ8 pliegues (mm, eje izquierdo; la marca gris es su máximo objetivo). Puntos: IMO (eje derecho; la banda es su rango objetivo)."),
+      h("div", { class: "chartbox", style: "height:400px" }, c2)));
+    const short = n => { const w = n.split(" "); return w.length > 1 ? `${w[0]} ${w[1][0]}.` : n; };
+    chart(c2, { data: { labels: ord.map(x => short(x.p.name)), datasets: [
+      { type: "bar", label: "Σ8 pliegues (mm)", data: ord.map(x => x.s.nut.s8), yAxisID: "y", order: 3,
+        backgroundColor: ord.map(x => x.p.line === "Delantero" ? "rgba(11,60,140,.55)" : "rgba(224,138,44,.6)"), borderRadius: 3 },
+      { type: "line", label: "Máx. Σ8 objetivo", data: ord.map(x => x.p.obj.s8Max), yAxisID: "y", order: 2, showLine: false,
+        pointStyle: "line", pointRadius: 9, pointBorderWidth: 2.5, borderColor: "#7a8290", backgroundColor: "#7a8290" },
+      { type: "line", label: "IMO rango objetivo", data: ord.map(x => x.p.obj.imoMax), yAxisID: "y1", order: 1, borderColor: "rgba(31,107,51,.0)",
+        backgroundColor: "rgba(31,107,51,.12)", pointRadius: 0, fill: "+1", stepped: "middle" },
+      { type: "line", label: "IMO objetivo mín.", data: ord.map(x => x.p.obj.imoMin), yAxisID: "y1", order: 1, borderColor: "rgba(31,107,51,.0)", pointRadius: 0, stepped: "middle" },
+      { type: "line", label: "IMO", data: ord.map(x => x.s.nut.imo), yAxisID: "y1", order: 0, borderColor: "#1f6b33", backgroundColor: "#1f6b33",
+        pointRadius: 4.5, pointHoverRadius: 6, borderWidth: 0, showLine: false } ] },
+      options: { maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
+        plugins: { legend: { position: "bottom", labels: { filter: it => !/objetivo mín/.test(it.text) } },
+          tooltip: { callbacks: { title: it => ord[it[0].dataIndex].p.name + " · " + ord[it[0].dataIndex].p.pos,
+            label: ctx => ctx.raw === null || ctx.raw === undefined ? null : `${ctx.dataset.label}: ${n1(ctx.raw, /IMO/.test(ctx.dataset.label) ? 2 : 0)}` } } },
+        scales: { x: { ticks: { autoSkip: false, maxRotation: 70, minRotation: 50, font: { size: 10 } }, grid: { display: false } },
+          y: { position: "left", beginAtZero: true, title: { display: true, text: "Σ8 pliegues (mm)" } },
+          y1: { position: "right", suggestedMin: 3, suggestedMax: 4.8, grid: { drawOnChartArea: false }, title: { display: true, text: "IMO" } } } } });
+
+    // ---- 3. tablas acumuladas por línea ----
+    const hist = name => D.byPlayer[name].nutricion.filter(r => r._d <= we);
+    const first = (rs, k) => { const r = rs.find(r => num(r[k]) !== null); return r ? num(r[k]) : null; };
+    const num = v => v === null || v === undefined || v === "" || isNaN(v) ? null : Number(v);
+    const K = { peso: "Peso (kg)", grasa: "% grasa", imo: "IMO", s8: "Σ8 pliegues (mm)" };
+    // dirección "buena" del cambio: grasa y Σ8 bajan, IMO sube, peso neutro
+    const GOOD = { peso: 0, grasa: -1, imo: 1, s8: -1 };
+    const delta = (k, d, dec) => { if (d === null || Math.abs(d) < (dec >= 2 ? 0.005 : 0.05)) return h("span", { class: "dl n" }, d === null ? "" : "=");
+      const cls = GOOD[k] === 0 ? "n" : Math.sign(d) === GOOD[k] ? "g" : "r";
+      return h("span", { class: "dl " + cls }, (d > 0 ? "▲ +" : "▼ ") + n1(d, dec)); };
+    const cell = (v, d, dev, obj) => h("td", { class: "c" }, v === null ? "—" : h("span", null, dev === undefined ? h("strong", null, n1(v, d)) : pill(M.lvlDev(dev), n1(v, d)), obj ? h("div", { class: "mini" }, "obj. " + obj) : null));
+    const mean = arr => { const v = arr.filter(x => x !== null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+    const table = (line, lab) => {
+      const xs = all.filter(x => x.p.line === line).sort((a, b) => a.p.order - b.p.order); if (!xs.length) return null;
+      const rowData = xs.map(x => { const rs = hist(x.p.name), n = x.s.nut;
+        const f = Object.fromEntries(Object.entries(K).map(([k, col]) => [k, first(rs, col)]));
+        const nMed = new Set(rs.filter(r => num(r["% grasa"]) !== null || num(r["IMO"]) !== null).map(r => r._d)).size;
+        const firstD = (rs.find(r => num(r["% grasa"]) !== null || num(r["IMO"]) !== null) || {})._d ?? null;
+        return { x, n, f, nMed, firstD }; });
+      const dOf = (r, k) => r.n[k] !== null && r.f[k] !== null ? r.n[k] - r.f[k] : null;
+      const grp = (t, i) => h("th", { colspan: 2, class: "grp", style: "border-left:2px solid var(--line)" }, t);
+      const thead = h("thead", null,
+        h("tr", null, h("th", { class: "sticky", rowspan: 2 }, "Jugador"), h("th", { rowspan: 2 }, "Posición"), h("th", { rowspan: 2, class: "num" }, "Talla (cm)"),
+          grp("Peso (kg)"), grp("% grasa"), grp("IMO"), grp("Σ8 pliegues (mm)"), h("th", { rowspan: 2, style: "border-left:2px solid var(--line)" }, "Mediciones")),
+        h("tr", { class: "subh" }, ["peso", "grasa", "imo", "s8"].flatMap(() => [h("th", { class: "sub", style: "border-left:2px solid var(--line)" }, "Actual"), h("th", { class: "sub" }, "Δ inicio")])));
+      const sepS = "border-left:2px solid var(--line)";
+      const body = h("tbody", null, rowData.map(r => { const o = r.x.p.obj, n = r.n; return h("tr", { class: "p" },
+        h("td", { class: "sticky" }, pname(r.x.p)), h("td", null, r.x.p.pos), h("td", { class: "num" }, r.x.p.height === null ? "—" : n1(r.x.p.height, r.x.p.height % 1 ? 1 : 0)),
+        h("td", { class: "num", style: sepS }, n.peso === null ? "—" : h("strong", null, n1(n.peso))), h("td", { class: "num" }, delta("peso", dOf(r, "peso"), 1)),
+        h("td", { style: sepS }, cell(n.grasa, 1, n.devGrasa, objTxt(o.fatMin, o.fatMax, 0)).firstChild), h("td", { class: "num" }, delta("grasa", dOf(r, "grasa"), 1)),
+        h("td", { style: sepS }, cell(n.imo, 2, n.devImo, objTxt(o.imoMin, o.imoMax)).firstChild), h("td", { class: "num" }, delta("imo", dOf(r, "imo"), 2)),
+        h("td", { style: sepS }, cell(n.s8, 0, n.devS8, objTxt(null, o.s8Max, 0)).firstChild), h("td", { class: "num" }, delta("s8", dOf(r, "s8"), 0)),
+        h("td", { class: "small", style: sepS }, r.nMed ? `${r.nMed} · desde ${M.fmt(r.firstD)}` : "—")); }));
+      const avg = k => mean(rowData.map(r => r.n[k])), avgD = k => mean(rowData.map(r => dOf(r, k)));
+      body.append(h("tr", { class: "team" }, h("td", { class: "sticky" }, "Media " + lab.toLowerCase()), h("td"), h("td", { class: "num" }, n1(mean(xs.map(x => x.p.height)), 1)),
+        ...[["peso", 1], ["grasa", 1], ["imo", 2], ["s8", 0]].flatMap(([k, d]) => [h("td", { class: "num", style: sepS }, avg(k) === null ? "—" : n1(avg(k), d)), h("td", { class: "num" }, delta(k, avgD(k), d))]),
+        h("td", { style: sepS })));
+      return h("div", { class: "card", style: "margin-bottom:14px" }, h("h3", null, lab, h("span", { class: "muted small", style: "font-weight:500;margin-left:8px" }, `${xs.length} jugadores`)),
+        h("div", { class: "tablewrap" }, h("table", { class: "t comp" }, thead, body))); };
+    app.append(h("p", { class: "muted small", style: "margin:4px 0 8px" }, "Δ inicio: cambio desde la primera medición registrada. ",
+      h("span", { class: "dl g" }, "verde"), " = en la buena dirección (baja grasa o Σ8, sube IMO), ", h("span", { class: "dl r" }, "rojo"), " = en contra. El peso se muestra sin color."));
+    LINES.forEach(([l, lab]) => { const t = table(l, lab); if (t) app.append(t); });
+
+    // ---- 4. resumen de objetivos a trabajar ----
+    const tasks = x => { const n = x.s.nut, o = x.p.obj, out = [];
+      if (n.grasa !== null && o.fatMax !== null && n.grasa > o.fatMax) out.push(["Bajar % grasa", `${n1(n.grasa)} → ≤ ${n1(o.fatMax, 0)} (−${n1(n.grasa - o.fatMax, n.grasa - o.fatMax < 0.1 ? 2 : 1)} puntos)`, n.devGrasa]);
+      if (n.grasa !== null && o.fatMin !== null && n.grasa < o.fatMin) out.push(["Subir % grasa", `${n1(n.grasa)} → ≥ ${n1(o.fatMin, 0)}`, n.devGrasa]);
+      if (n.imo !== null && o.imoMin !== null && n.imo < o.imoMin) out.push(["Subir IMO (masa muscular)", `${n1(n.imo, 2)} → ≥ ${n1(o.imoMin, 2)} (+${n1(o.imoMin - n.imo, 2)})`, n.devImo]);
+      if (n.s8 !== null && o.s8Max !== null && n.s8 > o.s8Max) out.push(["Bajar Σ8 pliegues", `${n1(n.s8, 0)} → ≤ ${n1(o.s8Max, 0)} mm (−${n1(n.s8 - o.s8Max, 0)} mm)`, n.devS8]);
+      return out; };
+    const obCard = (line, lab) => { const xs = all.filter(x => x.p.line === line).sort((a, b) => worst(b) - worst(a)); if (!xs.length) return null;
+      const work = xs.filter(x => tasks(x).length).sort((a, b) => tasks(b).length - tasks(a).length || worst(b) - worst(a)), ok = xs.filter(x => !tasks(x).length);
+      const cnt = k => work.filter(x => tasks(x).some(t => t[0].startsWith(k))).length;
+      return h("div", { class: "card obj" }, h("h3", null, lab),
+        h("div", { class: "muted small", style: "margin-bottom:8px" }, `${work.length} de ${xs.length} con algo que trabajar · bajar grasa: ${cnt("Bajar % grasa")} · subir IMO: ${cnt("Subir IMO")} · bajar Σ8: ${cnt("Bajar Σ8")}`),
+        h("ul", { class: "objl" }, work.map(x => h("li", null, h("div", { class: "who" }, pname(x.p), h("span", { class: "muted small" }, x.p.pos)),
+          h("div", { class: "what" }, tasks(x).map(([t, d, dev]) => h("div", null, pill(M.lvlDev(dev), t), " ", h("span", { class: "small" }, d))))))),
+        ok.length ? h("div", { class: "small", style: "margin-top:8px" }, pill("g", "Mantener"), " ", ok.map(x => x.p.name).join(", ")) : null); };
+    app.append(h("h3", { class: "page-title", style: "font-size:18px;margin-top:18px" }, "Objetivos a trabajar"),
+      h("div", { class: "grid two" }, LINES.map(([l, lab]) => obCard(l, lab))));
   }
 
   // ===== 5. CALENDARIO =====
