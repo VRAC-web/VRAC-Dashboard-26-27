@@ -142,40 +142,49 @@
     app.append(toolbar());
     const maxLoad = Math.max(1, ...all.map(x => x.s.pf.load || 0));
     const grp = (t, n, col) => h("th", { class: "grp", colspan: n, style: `background:${col}` }, t);
+    // columnas en orden: wellness · carga · fisioterapia · medicina · readaptación · nutrición · entrenadores
+    const COLS = [
+      ["WELLNESS", "#2e75b6", [
+        ["Índice (0-100)", s => h("td", { class: "c" }, wfCell(s))],
+        ["Molestias", s => h("td", null, s.pf.molestias ? h("span", null, pill("a", String(s.pf.molestias)), " ", h("span", { class: "mini" }, s.pf.zonas.join(", "))) : "")]]],
+      ["CARGA DE ENTRENAMIENTO", AREA_COL.prep_fisica, [
+        ["sRPE (UA)", s => h("td", null, s.pf.load === null ? h("span", { class: "muted small" }, "—") : h("div", { title: n1(s.pf.load, 0) + " UA" },
+          h("div", { class: "small" }, n1(s.pf.load, 0)), h("div", { class: "bar" }, h("span", { style: `width:${Math.round(100 * s.pf.load / maxLoad)}%` }))))],
+        ["Distancia (km)", s => h("td", { class: "num" }, s.gps.n ? n1(s.gps.dist / 1000, 1) : "")],
+        ["HSR (m)", s => h("td", { class: "num" }, s.gps.n ? n1(s.gps.hsr, 0) : "")],
+        ["Contactos", s => h("td", { class: "num", title: "Impactos IMA del GPS" }, s.gps.n && s.gps.ima !== null ? n1(s.gps.ima, 0) : "")],
+        ["Vmáx (km/h)", s => h("td", { class: "num" }, s.gps.vmax !== null ? n1(s.gps.vmax) : "")],
+        ["ACWR", s => h("td", { class: "c" }, s.pf.acwr === null ? "—" : pill(M.lvlAcwr(s.pf.acwr), n1(s.pf.acwr, 2)))]]],
+      ["FISIOTERAPIA", AREA_COL.fisioterapia, [
+        ["Tratamientos", s => h("td", null, s.fisio.n ? h("div", { class: "mini" }, `${s.fisio.n} · ${s.fisio.trat.join(", ")}`) : "")]]],
+      ["MEDICINA", AREA_COL.medicina, [
+        ["Estado", s => h("td", null, pill(M.lvlMed(s.med.estado), s.med.estado))],
+        ["Adaptación · motivo", s => h("td", null, h("div", { class: "mini" }, [s.med.estado !== "Apto" ? s.med.adapt : "", s.med.estado !== "Apto" ? s.med.motivo : ""].filter(Boolean).join(" · "),
+          s.med.retorno && s.med.estado !== "Apto" ? ` · vuelve ${M.fmt(s.med.retorno, "short")}` : ""))]]],
+      ["READAPT.", AREA_COL.readaptacion, [
+        ["Fase", s => h("td", null, s.read ? pill("p", "Fase " + (s.read.fase.match(/^\d/) || ["?"])[0]) : "")]]],
+      ["NUTRICIÓN", AREA_COL.nutricion, [
+        ["Peso", s => h("td", { class: "num" }, s.nut.peso === null ? "—" : n1(s.nut.peso))],
+        ["Δ peso", s => h("td", { class: "num " + (s.nut.delta > 0 ? "delta-up" : s.nut.delta < 0 ? "delta-down" : "") }, s.nut.delta === null ? "" : (s.nut.delta > 0 ? "+" : "") + n1(s.nut.delta))],
+        ["% grasa", s => h("td", { class: "c" }, s.nut.grasa === null ? "—" : pill(M.lvlDev(s.nut.devGrasa), n1(s.nut.grasa)))],
+        ["IMO", s => h("td", { class: "c" }, s.nut.imo === null ? "—" : pill(M.lvlDev(s.nut.devImo), n1(s.nut.imo, 2)))],
+        ["Pérdida partido", s => h("td", { class: "c" }, s.nut.perdida === null ? "" : pill(M.lvlLoss(s.nut.perdida), pct(s.nut.perdida)))]]],
+      ["ENTRENADORES", AREA_COL.entrenadores, [
+        ["Min", s => h("td", { class: "num" }, s.coach.min === null ? "" : n1(s.coach.min, 0))],
+        ["Rend.", s => h("td", { class: "num" }, s.coach.rend === null ? "" : n1(s.coach.rend))],
+        ["Comentario", s => h("td", null, h("div", { class: "mini" }, s.coach.comment))]]]];
+    const ncols = COLS.reduce((t, g) => t + g[2].length, 0);
     const thead = h("thead", null,
-      h("tr", null, h("th", { class: "sticky" }), grp("Medicina", 2, AREA_COL.medicina), grp("Nutrición", 5, AREA_COL.nutricion),
-        grp("Preparación física", 5, AREA_COL.prep_fisica), grp("Fisio", 1, AREA_COL.fisioterapia), grp("Readapt.", 1, AREA_COL.readaptacion), grp("Entrenadores", 3, AREA_COL.entrenadores)),
-      h("tr", null, ...["Jugador", "Estado", "Adaptación · motivo", "Peso", "Δ peso", "% grasa", "IMO", "Pérdida partido", "Carga sRPE", "GPS semana", "ACWR", state.D.hasWellness ? "Wellness (0-100)" : "Wellness", "Molestias",
-        "Tratamientos", "Fase", "Min", "Rend.", "Comentario"].map((t, i) => h("th", { class: i === 0 ? "sticky" : null }, t))));
+      h("tr", null, h("th", { class: "sticky" }), COLS.map(([t, col, cs]) => grp(t, cs.length, col))),
+      h("tr", null, h("th", { class: "sticky" }, "Jugador"), COLS.flatMap(g => g[2].map(c => h("th", null, c[0])))));
     const tb = h("tbody");
     let lastPos = null;
     list.forEach(({ p, s }) => {
-      if (p.pos !== lastPos) { tb.append(h("tr", { class: "sec" }, h("td", { class: "sticky" }, p.pos || "Sin posición"), h("td", { colspan: 17 }))); lastPos = p.pos; }
-      const n = s.nut, f = s.pf;
-      tb.append(h("tr", { class: "p" },
-        h("td", { class: "sticky" }, h("a", { class: "plink", onclick: () => goPlayer(p.name), href: "#" }, p.name)),
-        h("td", null, pill(M.lvlMed(s.med.estado), s.med.estado)),
-        h("td", null, h("div", { class: "mini" }, [s.med.estado !== "Apto" ? s.med.adapt : "", s.med.estado !== "Apto" ? s.med.motivo : ""].filter(Boolean).join(" · "),
-          s.med.retorno && s.med.estado !== "Apto" ? ` · vuelve ${M.fmt(s.med.retorno, "short")}` : "")),
-        h("td", { class: "num" }, n.peso === null ? "—" : n1(n.peso)),
-        h("td", { class: "num " + (n.delta > 0 ? "delta-up" : n.delta < 0 ? "delta-down" : "") }, n.delta === null ? "" : (n.delta > 0 ? "+" : "") + n1(n.delta)),
-        h("td", { class: "c" }, n.grasa === null ? "—" : pill(M.lvlDev(n.devGrasa), n1(n.grasa))),
-        h("td", { class: "c" }, n.imo === null ? "—" : pill(M.lvlDev(n.devImo), n1(n.imo, 2))),
-        h("td", { class: "c" }, n.perdida === null ? "" : pill(M.lvlLoss(n.perdida), pct(n.perdida))),
-        h("td", null, f.load === null ? h("span", { class: "muted small" }, "sin datos") : h("div", { title: n1(f.load, 0) + " UA" },
-          h("div", { class: "small" }, n1(f.load, 0)), h("div", { class: "bar" }, h("span", { style: `width:${Math.round(100 * f.load / maxLoad)}%` })))),
-        h("td", null, s.gps.n ? h("div", { class: "mini", style: "white-space:nowrap" }, `${n1(s.gps.dist / 1000, 1)} km · HSR ${n1(s.gps.hsr, 0)} m`,
-          s.gps.vmax !== null ? h("br") : null, s.gps.vmax !== null ? `Vmáx ${n1(s.gps.vmax)} km/h` : null) : ""),
-        h("td", { class: "c" }, f.acwr === null ? "—" : pill(M.lvlAcwr(f.acwr), n1(f.acwr, 2))),
-        h("td", { class: "c" }, wfCell(s)),
-        h("td", null, f.molestias ? h("span", null, pill("a", String(f.molestias)), " ", h("span", { class: "mini" }, f.zonas.join(", "))) : ""),
-        h("td", null, s.fisio.n ? h("div", { class: "mini" }, `${s.fisio.n} · ${s.fisio.trat.join(", ")}`) : ""),
-        h("td", null, s.read ? pill("p", "Fase " + (s.read.fase.match(/^\d/) || ["?"])[0]) : ""),
-        h("td", { class: "num" }, s.coach.min === null ? "" : n1(s.coach.min, 0)),
-        h("td", { class: "num" }, s.coach.rend === null ? "" : n1(s.coach.rend)),
-        h("td", null, h("div", { class: "mini" }, s.coach.comment))));
+      if (p.pos !== lastPos) { tb.append(h("tr", { class: "sec" }, h("td", { class: "sticky" }, p.pos || "Sin posición"), h("td", { colspan: ncols }))); lastPos = p.pos; }
+      tb.append(h("tr", { class: "p" }, h("td", { class: "sticky" }, h("a", { class: "plink", onclick: () => goPlayer(p.name), href: "#" }, p.name)),
+        COLS.flatMap(g => g[2].map(c => c[1](s)))));
     });
-    if (!list.length) tb.append(h("tr", null, h("td", { colspan: 18, class: "empty" }, "No hay jugadores con este filtro.")));
+    if (!list.length) tb.append(h("tr", null, h("td", { colspan: ncols + 1, class: "empty" }, "No hay jugadores con este filtro.")));
     app.append(h("div", { class: "tablewrap" }, h("table", { class: "t" }, thead, tb)));
     app.append(h("p", { class: "muted small" }, "Semáforos: % grasa e IMO frente al objetivo de cada jugador (verde ≤1 % de desviación, ámbar 1-5 %, rojo >5 %). ACWR: carga de los últimos 7 días / media semanal de los 28 anteriores (verde 0,8-1,3, rojo >1,5); es solo una referencia de cómo varía la carga, no predice lesiones. Wellness: índice 0-100 del formulario (100 = mejor estado); se compara con la media del propio jugador en los 28 días previos (rojo ≤ -1 DE, ámbar ≤ -0,5 DE) y, si aún no hay suficientes respuestas, con valores absolutos (verde ≥70, rojo <50). Pérdida de peso en partido: verde ≤1 %, rojo >2 %."));
   }

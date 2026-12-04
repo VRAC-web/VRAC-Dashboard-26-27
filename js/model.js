@@ -240,7 +240,7 @@
     const gw = b.gps.filter(r => inRange(r, ws, we));
     const sum = k => gw.some(r => r[k] !== null) ? gw.reduce((t, r) => t + (r[k] || 0), 0) : null;
     const mx = k => gw.some(r => r[k] !== null) ? Math.max(...gw.filter(r => r[k] !== null).map(r => r[k])) : null;
-    o.gps = { n: gw.length, dist: sum("dist"), hsr: sum("hsr"), acc: sum("acc"), pl: sum("pl"), vmax: mx("vmax"),
+    o.gps = { n: gw.length, dist: sum("dist"), hsr: sum("hsr"), acc: sum("acc"), pl: sum("pl"), ima: sum("ima"), vmax: mx("vmax"),
               mmin: avg(gw.map(r => r.mmin).filter(x => x !== null)), last: last(b.gps, r => r._d <= we),
               vmaxSeason: b.gps.some(r => r.vmax !== null) ? Math.max(...b.gps.filter(r => r.vmax !== null).map(r => r.vmax)) : null };
     // fisio
