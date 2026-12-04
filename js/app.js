@@ -339,41 +339,61 @@
     app.append(h("div", { class: "legend" },
       h("span", null, h("span", { class: "ty y" }, "Amarillo"), " carga baja"), h("span", null, h("span", { class: "ty o" }, "Naranja"), " carga alta"),
       h("span", null, h("span", { class: "ty r" }, "Rojo"), " carga alta + contacto / partido"), h("span", null, h("span", { class: "ty n" }, "Sin GPS"), " sin sesión registrada"),
-      h("span", null, "· Celda: índice 0-100 del jugador frente a su media de 28 días ", pill("g", "bien"), " ", pill("a", "↓"), " ", pill("r", "↓↓"))));
+      h("span", null, "· Variables: lo que marcó el jugador ", h("span", { class: "wv ig", style: "padding:1px 6px;border-radius:4px" }, "bien"), " ", h("span", { class: "wv ia", style: "padding:1px 6px;border-radius:4px" }, "regular"), " ", h("span", { class: "wv ir", style: "padding:1px 6px;border-radius:4px" }, "mal"),
+      " · Score 0-100 frente a su media de 28 días ", pill("g", "bien"), " ", pill("a", "↓"), " ", pill("r", "↓↓"))));
     if (!D.hasWellness) { app.append(h("p", { class: "empty" }, "No hay datos del formulario de wellness (pestaña Imp_wellness del Sheet central).")); return; }
     app.append(toolbar());
     const list = filtered(statuses());
     const types = days.map(d => M.dayType(D, d));
-    const head = h("tr", null, h("th", { class: "sticky" }, "Jugador"), days.map((d, i) => { const t = types[i], dt = M.dayToDate(d);
+    // cada día = una columna con subcolumnas: una por variable del formulario + score total
+    const SUBS = [...W.ITEMS.map(it => ({ key: it.key, short: it.short || it.label.split(" ")[0], label: it.label, mejor: it.mejor })),
+      { key: "score", short: "Score", label: "Score total (0-100)" }];
+    const NS = SUBS.length, sep = "border-left:2px solid #c9d3df";
+    // color de cada respuesta según la escala (1 = mejor salvo "alto")
+    const itemLvl = (it, v) => { if (v === null || v === undefined || v === "" || isNaN(v)) return "";
+      const mx = W.ESCALA_MAX, g = it.mejor === "alto" ? (v - 1) / (mx - 1) : (mx - v) / (mx - 1);
+      return g >= 0.7 ? "ig" : g >= 0.5 ? "ia" : "ir"; };
+    const headTop = h("tr", null, h("th", { class: "sticky", rowspan: 2 }, "Jugador"), days.map((d, i) => { const t = types[i], dt = M.dayToDate(d);
       const tip = t.n ? `${t.nombre}${t.md ? " (" + t.md + ")" : ""} · distancia media ${n1(t.dist, 0)} m · alta velocidad ${n1(t.hsr, 0)} m` +
         (t.idx !== null ? ` · ${n1(t.idx * 100, 0)} % del partido` : "") + (t.contacto ? " · contacto" : "") : "Sin sesión de GPS registrada";
-      return h("th", { class: "day" + (d === today ? " today" : ""), title: tip },
+      return h("th", { class: "day" + (d === today ? " today" : ""), colspan: NS, style: sep, title: tip },
         h("div", { class: "dt" }, `${M.DAYS[M.weekday(d)]} ${dt.getUTCDate()}/${dt.getUTCMonth() + 1}${d === today ? " · hoy" : ""}`),
         h("div", { class: "ty " + t.color }, t.md && t.n ? `${t.md} · ${t.label}` : t.label,
           t.n ? h("div", { class: "sm" }, `${n1(t.dist / 1000, 1)} km · HSR ${n1(t.hsr, 0)} m`) : null)); }));
+    const headSub = h("tr", { class: "subh" }, days.flatMap(() => SUBS.map((sb, i) =>
+      h("th", { class: "sub" + (sb.key === "score" ? " sc" : ""), style: i === 0 ? sep : null, title: sb.label + (sb.mejor ? ` (mejor ${sb.mejor === "alto" ? W.ESCALA_MAX : 1})` : "") }, sb.short))));
     const byDay = name => Object.fromEntries(D.byPlayer[name].wellness.map(r => [r._d, r]));
-    // fila resumen del equipo
-    const teamRow = h("tr", { class: "team" }, h("td", { class: "sticky" }, "Media del equipo"), days.map(d => {
-      const rs = D.wellness.filter(r => r._d === d && r.score !== null);
-      const m = rs.length ? rs.reduce((a, r) => a + r.score, 0) / rs.length : null;
-      return h("td", { class: "wc" }, m === null ? "—" : n1(m, 0), h("span", { class: "z" }, rs.length ? `${rs.length} resp.` : ""));
-    }));
+    // fila resumen del equipo: media de cada variable y del score
+    const mean = (rs, k) => { const v = rs.map(r => r[k]).filter(x => x !== null && x !== undefined && x !== "" && !isNaN(x));
+      return v.length ? v.reduce((a, x) => a + Number(x), 0) / v.length : null; };
+    const teamRow = h("tr", { class: "team" }, h("td", { class: "sticky" }, "Media del equipo"), days.flatMap(d => {
+      const rs = D.wellness.filter(r => r._d === d);
+      return SUBS.map((sb, i) => { const m = mean(rs, sb.key);
+        return h("td", { class: "wv" + (sb.key === "score" ? " sc" : ""), style: i === 0 ? sep : null, title: sb.key === "score" && rs.length ? `${rs.length} respuestas` : null },
+          m === null ? h("span", { class: "muted small" }, "—") : n1(m, sb.key === "score" ? 0 : 1)); }); }));
     const tb = h("tbody", null, teamRow); let lp = null;
     list.forEach(({ p }) => {
-      if (p.pos !== lp) { tb.append(h("tr", { class: "sec" }, h("td", { class: "sticky" }, p.pos), h("td", { colspan: days.length }))); lp = p.pos; }
+      if (p.pos !== lp) { tb.append(h("tr", { class: "sec" }, h("td", { class: "sticky" }, p.pos), h("td", { colspan: days.length * NS }))); lp = p.pos; }
       const map = byDay(p.name), rows = D.byPlayer[p.name].wellness;
       tb.append(h("tr", { class: "p" }, h("td", { class: "sticky" }, pname(p)),
-        days.map(d => { const r = map[d]; if (!r) return h("td", { class: "wc" }, h("span", { class: "muted small" }, "·"));
+        days.flatMap(d => { const r = map[d];
+          if (!r) return SUBS.map((sb, i) => h("td", { class: "wv" + (sb.key === "score" ? " sc" : ""), style: i === 0 ? sep : null }, i === 0 ? h("span", { class: "muted small" }, "·") : ""));
           const nd_ = /^no/i.test(r.avail), zona = /^nada$/i.test(r.zona) ? "" : r.zona;
-          const tip = [`Índice ${n1(r.score, 0)}`, ...W.ITEMS.map(it => `${it.label}: ${r[it.key] ?? "—"}`), r.horas !== null ? `Horas de sueño: ${r.horas}` : "",
-            zona ? `Zona: ${zona}` : "", nd_ ? `NO DISPONIBLE${r.why ? ": " + r.why : ""}` : "", r.com].filter(Boolean).join("\n");
-          return h("td", { class: "wc", title: tip }, r.score === null ? "—" : pill(M.wellDayLevel(rows, r), n1(r.score, 0)),
-            nd_ ? h("span", { class: "z", style: "color:var(--r);font-weight:700" }, "No disp.") : zona ? h("span", { class: "z" }, zona) : null); })));
+          const tip = [`Índice ${n1(r.score, 0)}`, r.horas !== null ? `Horas de sueño: ${r.horas}` : "",
+            zona ? `Zona de molestia: ${zona}` : "", nd_ ? `NO DISPONIBLE${r.why ? ": " + r.why : ""}` : "", r.com].filter(Boolean).join("\n");
+          return SUBS.map((sb, i) => {
+            if (sb.key === "score") return h("td", { class: "wv sc", title: tip },
+              r.score === null ? "—" : pill(M.wellDayLevel(rows, r), n1(r.score, 0)),
+              nd_ ? h("span", { class: "z", style: "color:var(--r);font-weight:700" }, "No disp.") : null);
+            const v = r[sb.key];
+            return h("td", { class: "wv " + itemLvl(sb, v), style: i === 0 ? sep : null,
+              title: sb.key === "molestia" && zona ? `${sb.label}: ${v} · ${zona}` : sb.key === "sueno" && r.horas !== null ? `${sb.label}: ${v} · ${r.horas} h` : `${sb.label}: ${v ?? "—"}` },
+              v === null || v === undefined || v === "" ? "—" : String(v)); }); })));
     });
-    app.append(h("div", { class: "tablewrap" }, h("table", { class: "t wd" }, h("thead", null, head), tb)));
+    app.append(h("div", { class: "tablewrap" }, h("table", { class: "t wd wd2" }, h("thead", null, headTop, headSub), tb)));
     app.append(h("p", { class: "muted small" }, `Tipo de día: distancia y alta velocidad medias del equipo frente a la media de los partidos registrados en el GPS. ` +
       `Por debajo del ${n1(C.DAY_TYPE.UMBRAL_CARGA * 100, 0)} % = amarillo; por encima, naranja, o rojo si en la pestaña Sesiones del Sheet de GPS se marca contacto. ` +
-      `El partido (MD) siempre es rojo. Se puede fijar el color a mano en esa misma pestaña. Pasa el ratón por una celda para ver cada respuesta.`));
+      `El partido (MD) siempre es rojo. Se puede fijar el color a mano en esa misma pestaña. Escala de las variables: 1 = mejor (salvo Humor, ${W.ESCALA_MAX} = mejor). Pasa el ratón por el score para ver horas de sueño, zona de molestia y comentarios.`));
   }
 
   // ===== 3. GPS =====

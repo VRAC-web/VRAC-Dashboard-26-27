@@ -30,7 +30,7 @@ window.VRAC_CONFIG = {
       { key: "fatiga", label: "Fatiga", match: "fatiga", mejor: "bajo" },
       { key: "estres", label: "Estrés", match: "estrés", mejor: "bajo" },
       { key: "humor", label: "Humor", match: "humor", mejor: "alto" },
-      { key: "molestia", label: "Molestia muscular", match: "molestia muscular", mejor: "bajo" }
+      { key: "molestia", label: "Molestia muscular", short: "Molestia", match: "molestia muscular", mejor: "bajo" }
     ]
   }
 };
