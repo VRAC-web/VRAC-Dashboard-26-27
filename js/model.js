@@ -1,0 +1,167 @@
+// Lógica de cálculo: equivalente a las fórmulas del Excel (Resumen), pero en el navegador.
+(function () {
+  const S = window.VRAC_SCHEMA;
+  const T = window.VRAC_CONFIG.THRESHOLDS;
+  const EPOCH = Date.UTC(1899, 11, 30);
+
+  // ---- fechas: se trabaja con "día serie" de Sheets (entero) ----
+  function toDay(v) {
+    if (v === null || v === undefined || v === "") return null;
+    if (typeof v === "number") return Math.floor(v);
+    const m = String(v).match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/);
+    if (m) { let y = +m[3]; if (y < 100) y += 2000; return Math.round((Date.UTC(y, +m[2] - 1, +m[1]) - EPOCH) / 864e5); }
+    const t = Date.parse(v); return isNaN(t) ? null : Math.round((t - EPOCH) / 864e5);
+  }
+  function dayToDate(d) { return new Date(EPOCH + d * 864e5); }
+  function todayDay() { const n = new Date(); return Math.round((Date.UTC(n.getFullYear(), n.getMonth(), n.getDate()) - EPOCH) / 864e5); }
+  function weekday(d) { return (dayToDate(d).getUTCDay() + 6) % 7; } // 0 = lunes
+  function monday(d) { return d - weekday(d); }
+  function fmt(d, opt) {
+    if (d === null || d === undefined) return "";
+    const x = dayToDate(d);
+    const dd = String(x.getUTCDate()).padStart(2, "0"), mm = String(x.getUTCMonth() + 1).padStart(2, "0");
+    return opt === "short" ? `${dd}/${mm}` : `${dd}/${mm}/${x.getUTCFullYear()}`;
+  }
+  const MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+  const DAYS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
+  function num(v) { if (v === null || v === undefined || v === "") return null; const n = typeof v === "number" ? v : parseFloat(String(v).replace(",", ".")); return isNaN(n) ? null : n; }
+  function str(v) { return v === null || v === undefined ? "" : String(v).trim(); }
+  function isoWeek(d) {
+    const x = dayToDate(d); const t = new Date(Date.UTC(x.getUTCFullYear(), x.getUTCMonth(), x.getUTCDate()));
+    const dn = (t.getUTCDay() + 6) % 7; t.setUTCDate(t.getUTCDate() - dn + 3);
+    const fy = new Date(Date.UTC(t.getUTCFullYear(), 0, 4));
+    return 1 + Math.round(((t - fy) / 864e5 - 3 + ((fy.getUTCDay() + 6) % 7)) / 7);
+  }
+
+  // ---- normalización de tablas (array de filas con encabezado en la primera) ----
+  function rowsToObjects(values, expectedCols) {
+    if (!values || !values.length) return [];
+    const head = values[0].map(str);
+    const missing = expectedCols ? expectedCols.filter(c => !head.includes(c)) : [];
+    const out = [];
+    for (let i = 1; i < values.length; i++) {
+      const r = values[i]; if (!r || !r.length) continue;
+      const o = { _i: i };
+      head.forEach((h, j) => { if (h) o[h] = r[j] === undefined ? "" : r[j]; });
+      out.push(o);
+    }
+    out.missing = missing;
+    return out;
+  }
+
+  function prepare(raw) {
+    // raw: {plantilla, objetivos, agenda, areas:{key: values}}
+    const warnings = [];
+    const plant = rowsToObjects(raw.plantilla, S.plantilla);
+    if (plant.missing.length) warnings.push("Plantilla: faltan columnas " + plant.missing.join(", "));
+    const posOrder = Object.fromEntries(S.pos.map((p, i) => [p[0], i]));
+    const lineOf = Object.fromEntries(S.pos.map(p => [p[0], p[1]]));
+    const players = plant.filter(p => str(p["Jugador"])).map((p, i) => ({
+      name: str(p["Jugador"]), dorsal: str(p["Dorsal"]), pos: str(p["Posición"]),
+      line: str(p["Línea"]) || lineOf[str(p["Posición"])] || "", birth: toDay(p["Fecha nacimiento"]), height: num(p["Altura (cm)"]),
+      obj: { imoMin: num(p["Obj. IMO mín"]), imoMax: num(p["Obj. IMO máx"]), fatMin: num(p["Obj. % grasa mín"]),
+             fatMax: num(p["Obj. % grasa máx"]), s8Max: num(p["Obj. Σ8 máx"]) },
+      order: (posOrder[str(p["Posición"])] ?? 99) * 1000 + i
+    })).sort((a, b) => a.order - b.order);
+    const names = new Set(players.map(p => p.name));
+    const areas = {};
+    S.areas.forEach(a => {
+      const rows = rowsToObjects(raw.areas[a.key], a.cols);
+      if (raw.areas[a.key] && raw.areas[a.key].length && rows.missing.length) warnings.push(`${a.title}: faltan columnas ${rows.missing.join(", ")}`);
+      const ok = rows.filter(r => str(r["Jugador"]) && toDay(r["Fecha"]) !== null).map(r => (r._d = toDay(r["Fecha"]), r));
+      const unknown = new Set(ok.filter(r => !names.has(str(r["Jugador"]))).map(r => str(r["Jugador"])));
+      if (unknown.size) warnings.push(`${a.title}: jugadores que no están en la Plantilla: ${[...unknown].slice(0, 5).join(", ")}${unknown.size > 5 ? "…" : ""}`);
+      ok.sort((x, y) => x._d - y._d || x._i - y._i);
+      areas[a.key] = ok;
+    });
+    const agenda = rowsToObjects(raw.agenda, S.agenda).filter(r => toDay(r["Fecha"]) !== null).map(r => ({
+      day: toDay(r["Fecha"]), hour: r["Hora"], type: str(r["Tipo"]), desc: str(r["Descripción"]), area: str(r["Área"]), place: str(r["Lugar"]),
+      isMatch: str(r["Tipo"]).toLowerCase().startsWith("partido")
+    })).sort((a, b) => a.day - b.day);
+    const byPlayer = {};
+    players.forEach(p => { byPlayer[p.name] = {}; S.areas.forEach(a => byPlayer[p.name][a.key] = []); });
+    S.areas.forEach(a => areas[a.key].forEach(r => { const n = str(r["Jugador"]); if (byPlayer[n]) byPlayer[n][a.key].push(r); }));
+    return { players, areas, agenda, byPlayer, warnings };
+  }
+
+  // ---- semáforos ----
+  function devFrom(v, mn, mx) {
+    if (v === null) return null;
+    if (mn !== null && v < mn) return (mn - v) / mn;
+    if (mx !== null && v > mx) return (v - mx) / mx;
+    return 0;
+  }
+  const lvlDev = d => d === null ? "n" : d > T.objective.red ? "r" : d > T.objective.amber ? "a" : "g";
+  const lvlAcwr = v => v === null ? "n" : v > T.acwr.danger ? "r" : (v < T.acwr.low || v > T.acwr.high) ? "a" : "g";
+  const lvlWell = v => v === null ? "n" : v < T.wellness.red ? "r" : v < T.wellness.amber ? "a" : "g";
+  const lvlLoss = v => v === null ? "n" : v > T.weightLoss.red ? "r" : v > T.weightLoss.amber ? "a" : "g";
+  const lvlMed = s => s === "Apto" ? "g" : s === "Apto modificado" ? "a" : s === "No apto" ? "r" : "n";
+
+  const last = (arr, pred) => { for (let i = arr.length - 1; i >= 0; i--) if (pred(arr[i])) return arr[i]; return null; };
+  const inRange = (r, a, b) => r._d >= a && r._d <= b;
+  const avg = xs => xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : null;
+  const uniq = xs => [...new Set(xs.filter(Boolean))];
+
+  function weekLoad(rows, ws) { return rows.filter(r => inRange(r, ws, ws + 6)).reduce((s, r) => s + (num(r["sRPE (UA)"]) ?? ((num(r["Duración (min)"]) ?? 0) * (num(r["RPE (0-10)"]) ?? 0))), 0); }
+
+  function status(D, p, ws) {
+    const we = ws + 6, b = D.byPlayer[p.name], o = {};
+    // medicina
+    const m = last(b.medicina, r => r._d <= we);
+    o.med = m ? { estado: str(m["Estado"]) || "Sin evaluar", adapt: str(m["Adaptación"]), motivo: str(m["Motivo"]), region: str(m["Región"]),
+                  grtp: str(m["Conmoción (GRTP)"]), retorno: toDay(m["Retorno previsto"]), fecha: m._d } : { estado: "Sin evaluar" };
+    // nutrición
+    const nu = b.nutricion.filter(r => r._d <= we);
+    const lastWith = col => last(nu, r => num(r[col]) !== null);
+    const w1 = lastWith("Peso (kg)");
+    const w0 = w1 ? last(nu, r => num(r["Peso (kg)"]) !== null && (r._d < w1._d || (r._d === w1._d && r._i < w1._i))) : null;
+    const fat = lastWith("% grasa"), mm = lastWith("Masa muscular (kg)"), imo = lastWith("IMO"), s8 = lastWith("Σ8 pliegues (mm)");
+    const loss = last(nu, r => num(r["% pérdida"]) !== null && r._d >= ws - 7);
+    o.nut = {
+      peso: w1 ? num(w1["Peso (kg)"]) : null, delta: w1 && w0 ? num(w1["Peso (kg)"]) - num(w0["Peso (kg)"]) : null,
+      grasa: fat ? num(fat["% grasa"]) : null, mm: mm ? num(mm["Masa muscular (kg)"]) : null, imo: imo ? num(imo["IMO"]) : null,
+      s8: s8 ? num(s8["Σ8 pliegues (mm)"]) : null, fecha: fat ? fat._d : (w1 ? w1._d : null), perdida: loss ? num(loss["% pérdida"]) : null
+    };
+    o.nut.devGrasa = devFrom(o.nut.grasa, p.obj.fatMin, p.obj.fatMax);
+    o.nut.devImo = devFrom(o.nut.imo, p.obj.imoMin, p.obj.imoMax);
+    o.nut.devS8 = devFrom(o.nut.s8, null, p.obj.s8Max);
+    // preparación física
+    const pf = b.prep_fisica;
+    const load = weekLoad(pf, ws);
+    // ACWR "rodante": últimos 7 días (hasta hoy si la semana está en curso) / media semanal de los 28 días anteriores
+    const end = Math.min(we, todayDay());
+    const acute = weekLoad(pf, end - 6);
+    const chronic = [1, 2, 3, 4].reduce((s, k) => s + weekLoad(pf, end - 6 - 7 * k), 0) / 4;
+    const wk = pf.filter(r => inRange(r, ws, we));
+    const mol = wk.filter(r => str(r["Molestia"]) === "Sí");
+    o.pf = { load: wk.length ? load : null, sessions: wk.length, acwr: chronic > 0 && acute > 0 ? acute / chronic : null,
+             well: avg(wk.map(r => num(r["Wellness (5-25)"])).filter(x => x !== null)),
+             molestias: mol.length, zonas: uniq(mol.map(r => str(r["Zona molestia"]))),
+             cmj: (last(pf.filter(r => r._d <= we), r => num(r["CMJ (cm)"]) !== null) || {})["CMJ (cm)"] ?? null };
+    // fisio
+    const fi = b.fisioterapia.filter(r => inRange(r, ws, we));
+    o.fisio = { n: fi.length, trat: uniq(fi.map(r => `${str(r["Tratamiento"])}${str(r["Región"]) ? " (" + str(r["Región"]) + ")" : ""}`)) };
+    // readaptación
+    const re = last(b.readaptacion, r => r._d <= we);
+    o.read = re && str(re["Fase"]) !== "Alta" ? { fase: str(re["Fase"]), lesion: str(re["Lesión / región"]), alta: toDay(re["Alta prevista"]) } : null;
+    // entrenadores
+    const en = b.entrenadores.filter(r => inRange(r, ws, we));
+    const com = last(en, r => str(r["Comentario"]) || str(r["Foco de mejora"]));
+    o.coach = { min: en.length ? en.reduce((s, r) => s + (num(r["Minutos"]) || 0), 0) : null,
+                rend: avg(en.map(r => num(r["Rendimiento (1-5)"])).filter(x => x !== null)),
+                comment: com ? (str(com["Comentario"]) || str(com["Foco de mejora"])) : "" };
+    return o;
+  }
+
+  function mdCode(agenda, d) {
+    const matches = agenda.filter(e => e.isMatch).map(e => e.day);
+    const next = matches.find(x => x >= d), prev = [...matches].reverse().find(x => x <= d);
+    if (next === d) return "MD";
+    if (prev !== undefined && d - prev <= 2) return "MD+" + (d - prev);
+    if (next !== undefined && next - d <= 6) return "MD-" + (next - d);
+    return "";
+  }
+
+  window.VRAC_MODEL = { toDay, dayToDate, todayDay, monday, weekday, fmt, MONTHS, DAYS, num, str, isoWeek, prepare, status, weekLoad,
+    devFrom, lvlDev, lvlAcwr, lvlWell, lvlLoss, lvlMed, mdCode, last };
+})();

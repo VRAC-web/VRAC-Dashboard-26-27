@@ -1,0 +1,347 @@
+(function () {
+  const C = window.VRAC_CONFIG, S = window.VRAC_SCHEMA, M = window.VRAC_MODEL;
+  const $ = id => document.getElementById(id);
+  const params = new URLSearchParams(location.search);
+  const DEMO = params.get("demo") === "1";
+  const state = { D: null, ws: M.monday(M.todayDay()), page: "equipo", player: null, line: "Todos", q: "", token: null, loadedAt: null };
+  const charts = [];
+  const AREA_COL = { medicina: "var(--me)", nutricion: "var(--nu)", prep_fisica: "var(--pf)", fisioterapia: "var(--fi)", readaptacion: "var(--re)", entrenadores: "var(--en)" };
+
+  // ---------- DOM helper (todo el texto entra como textContent: nunca HTML de los datos) ----------
+  function h(tag, attrs, ...kids) {
+    const el = document.createElement(tag);
+    if (attrs) for (const [k, v] of Object.entries(attrs)) {
+      if (v === null || v === undefined || v === false) continue;
+      if (k === "class") el.className = v;
+      else if (k === "style") el.setAttribute("style", v);
+      else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+      else el.setAttribute(k, v === true ? "" : v);
+    }
+    kids.flat(Infinity).forEach(c => { if (c === null || c === undefined || c === false) return; el.append(c instanceof Node ? c : document.createTextNode(String(c))); });
+    return el;
+  }
+  const n1 = (v, d = 1) => v === null || v === undefined || isNaN(v) ? "—" : Number(v).toLocaleString("es-ES", { minimumFractionDigits: d, maximumFractionDigits: d });
+  const pct = (v, d = 1) => v === null || v === undefined ? "—" : n1(v * 100, d) + " %";
+  const pill = (lvl, text) => h("span", { class: "pill " + lvl }, text);
+  const objTxt = (mn, mx, d = 1) => mn !== null && mx !== null ? `${n1(mn, d)}–${n1(mx, d)}` : mx !== null ? `≤ ${n1(mx, d)}` : mn !== null ? `≥ ${n1(mn, d)}` : "";
+  const age = b => b === null ? null : Math.floor((M.todayDay() - b) / 365.25);
+
+  function banner(msg, err) { const b = $("banner"); if (!msg) { b.hidden = true; return; } b.hidden = false; b.className = "banner" + (err ? " err" : ""); b.textContent = msg; }
+  function clearCharts() { while (charts.length) charts.pop().destroy(); }
+  function chart(canvas, cfg) { const c = new Chart(canvas, cfg); charts.push(c); return c; }
+  Chart.defaults.locale = "es-ES"; Chart.defaults.font.family = getComputedStyle(document.body).fontFamily; Chart.defaults.font.size = 11; Chart.defaults.color = "#5f6673";
+
+  // ---------- carga de datos ----------
+  function ranges() { return ["Plantilla!A1:L61", "Agenda!A1:G500", ...S.areas.map(a => a.range)]; }
+
+  async function loadGoogle() {
+    const url = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(C.SPREADSHEET_ID)}/values:batchGet?` +
+      ranges().map(r => "ranges=" + encodeURIComponent(r)).join("&") + "&valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER";
+    const res = await fetch(url, { headers: { Authorization: "Bearer " + state.token } });
+    if (res.status === 401) { state.token = null; throw new Error("La sesión ha caducado. Vuelve a iniciar sesión."); }
+    if (res.status === 403) throw new Error("Tu cuenta de Google no tiene acceso al Sheet central. Pide al administrador que te lo comparta.");
+    if (res.status === 404) throw new Error("No se encuentra el Sheet central: revisa SPREADSHEET_ID en config.js.");
+    if (!res.ok) throw new Error("Error al leer Google Sheets (" + res.status + ").");
+    const js = await res.json(); const vr = js.valueRanges.map(v => v.values || []);
+    const raw = { plantilla: vr[0], agenda: vr[1], areas: {} };
+    S.areas.forEach((a, i) => raw.areas[a.key] = vr[2 + i]);
+    return raw;
+  }
+
+  async function refresh() {
+    try {
+      banner(DEMO ? "Modo demostración · jugadores y datos ficticios" : "");
+      const raw = DEMO ? window.VRAC_DEMO() : await loadGoogle();
+      state.D = M.prepare(raw); state.loadedAt = new Date();
+      if (!state.player || !state.D.players.some(p => p.name === state.player)) state.player = state.D.players[0] ? state.D.players[0].name : null;
+      if (state.D.warnings.length && !DEMO) banner("Avisos de datos: " + state.D.warnings.join(" · "));
+      $("dataInfo").textContent = `${state.D.players.length} jugadores · datos leídos a las ${state.loadedAt.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" })}`;
+      render();
+    } catch (e) { banner(e.message, true); if (!state.token && !DEMO) setAuthUI(false); }
+  }
+
+  // ---------- autenticación Google (solo lectura) ----------
+  let tokenClient = null;
+  function setAuthUI(on) {
+    $("authBtn").textContent = on ? "Cerrar sesión" : "Iniciar sesión";
+    $("refreshBtn").disabled = !on && !DEMO;
+  }
+  function loadGis() {
+    return new Promise((ok, ko) => {
+      if (window.google && google.accounts) return ok();
+      const s = document.createElement("script"); s.src = "https://accounts.google.com/gsi/client"; s.async = true;
+      s.onload = ok; s.onerror = () => ko(new Error("No se pudo cargar el inicio de sesión de Google.")); document.head.append(s);
+    });
+  }
+  async function login() {
+    if (!C.CLIENT_ID || !C.SPREADSHEET_ID) { banner("Falta configurar CLIENT_ID y SPREADSHEET_ID en js/config.js (ver README).", true); return; }
+    try {
+      await loadGis();
+      tokenClient = tokenClient || google.accounts.oauth2.initTokenClient({
+        client_id: C.CLIENT_ID, scope: "https://www.googleapis.com/auth/spreadsheets.readonly",
+        callback: r => { if (r.error) { banner("No se pudo iniciar sesión: " + r.error, true); return; } state.token = r.access_token; setAuthUI(true); refresh(); }
+      });
+      tokenClient.requestAccessToken({ prompt: "" });
+    } catch (e) { banner(e.message, true); }
+  }
+  function logout() {
+    if (state.token && window.google) google.accounts.oauth2.revoke(state.token, () => {});
+    state.token = null; state.D = null; setAuthUI(false); clearCharts();
+    $("app").replaceChildren(); location.reload();
+  }
+
+  // ---------- selector de semana ----------
+  function buildWeeks() {
+    const sel = $("weekSel"); sel.replaceChildren();
+    const start = M.monday(M.toDay("27/07/2026")), end = M.monday(M.toDay("28/06/2027"));
+    const cur = M.monday(M.todayDay());
+    for (let d = start; d <= Math.max(end, cur); d += 7) {
+      sel.append(h("option", { value: d, selected: d === state.ws }, `${M.fmt(d, "short")} – ${M.fmt(d + 6, "short")}${d === cur ? " (actual)" : ""}`));
+    }
+    sel.onchange = () => { state.ws = +sel.value; render(); };
+  }
+
+  // ---------- render ----------
+  function render() {
+    clearCharts();
+    const app = $("app"); app.replaceChildren();
+    document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("active", b.dataset.page === state.page));
+    if (!state.D) return;
+    ({ equipo: pageEquipo, jugador: pageJugador, carga: pageCarga, composicion: pageComposicion, calendario: pageCalendario })[state.page](app);
+  }
+  const statuses = () => state.D.players.map(p => ({ p, s: M.status(state.D, p, state.ws) }));
+  const filtered = list => list.filter(x => (state.line === "Todos" || x.p.line === state.line) && (!state.q || x.p.name.toLowerCase().includes(state.q.toLowerCase())));
+  function toolbar() {
+    const chips = ["Todos", "Delantero", "Tres cuartos"].map(l => h("button", { class: "chip" + (state.line === l ? " on" : ""), type: "button",
+      onclick: () => { state.line = l; render(); } }, l === "Todos" ? "Todos" : l === "Delantero" ? "Delanteros" : "Tres cuartos"));
+    const q = h("input", { type: "search", placeholder: "Buscar jugador", value: state.q, "aria-label": "Buscar jugador" });
+    q.addEventListener("input", () => { state.q = q.value; const pos = q.selectionStart; render(); const nq = document.querySelector(".toolbar input"); if (nq) { nq.focus(); nq.setSelectionRange(pos, pos); } });
+    return h("div", { class: "toolbar" }, chips, q);
+  }
+  function goPlayer(name) { state.player = name; state.page = "jugador"; render(); window.scrollTo(0, 0); }
+  function nextMatch(from) { return state.D.agenda.find(e => e.isMatch && e.day >= from); }
+  function weekTitle() { return `Semana del ${M.fmt(state.ws)} al ${M.fmt(state.ws + 6)}`; }
+
+  // ===== 1. EQUIPO =====
+  function pageEquipo(app) {
+    const all = statuses(), list = filtered(all);
+    const cnt = st => all.filter(x => x.s.med.estado === st).length;
+    const nm = nextMatch(Math.max(state.ws, M.todayDay()));
+    app.append(h("h2", { class: "page-title" }, "Estado del equipo"), h("p", { class: "page-sub" }, weekTitle()));
+    app.append(h("div", { class: "grid kpis" },
+      kpi("g", "Aptos", cnt("Apto")), kpi("a", "Apto modificado", cnt("Apto modificado")), kpi("r", "No aptos", cnt("No apto")),
+      kpi("n", "Sin evaluar", cnt("Sin evaluar")), kpi("p", "En readaptación", all.filter(x => x.s.read).length),
+      h("div", { class: "card kpi match" }, h("div", { class: "lab" }, "Próximo partido"),
+        h("div", { class: "val" }, nm ? nm.desc : "—"), h("div", { class: "sub" }, nm ? `${M.fmt(nm.day)} · faltan ${nm.day - M.todayDay()} días` : ""))));
+    app.append(toolbar());
+    const maxLoad = Math.max(1, ...all.map(x => x.s.pf.load || 0));
+    const grp = (t, n, col) => h("th", { class: "grp", colspan: n, style: `background:${col}` }, t);
+    const thead = h("thead", null,
+      h("tr", null, h("th", { class: "sticky" }), grp("Medicina", 2, AREA_COL.medicina), grp("Nutrición", 5, AREA_COL.nutricion),
+        grp("Preparación física", 4, AREA_COL.prep_fisica), grp("Fisio", 1, AREA_COL.fisioterapia), grp("Readapt.", 1, AREA_COL.readaptacion), grp("Entrenadores", 3, AREA_COL.entrenadores)),
+      h("tr", null, ...["Jugador", "Estado", "Adaptación · motivo", "Peso", "Δ peso", "% grasa", "IMO", "Pérdida partido", "Carga sRPE", "ACWR", "Wellness", "Molestias",
+        "Tratamientos", "Fase", "Min", "Rend.", "Comentario"].map((t, i) => h("th", { class: i === 0 ? "sticky" : null }, t))));
+    const tb = h("tbody");
+    let lastPos = null;
+    list.forEach(({ p, s }) => {
+      if (p.pos !== lastPos) { tb.append(h("tr", { class: "sec" }, h("td", { class: "sticky" }, p.pos || "Sin posición"), h("td", { colspan: 16 }))); lastPos = p.pos; }
+      const n = s.nut, f = s.pf;
+      tb.append(h("tr", { class: "p" },
+        h("td", { class: "sticky" }, h("a", { class: "plink", onclick: () => goPlayer(p.name), href: "#" }, p.name)),
+        h("td", null, pill(M.lvlMed(s.med.estado), s.med.estado)),
+        h("td", null, h("div", { class: "mini" }, [s.med.estado !== "Apto" ? s.med.adapt : "", s.med.estado !== "Apto" ? s.med.motivo : ""].filter(Boolean).join(" · "),
+          s.med.retorno && s.med.estado !== "Apto" ? ` · vuelve ${M.fmt(s.med.retorno, "short")}` : "")),
+        h("td", { class: "num" }, n.peso === null ? "—" : n1(n.peso)),
+        h("td", { class: "num " + (n.delta > 0 ? "delta-up" : n.delta < 0 ? "delta-down" : "") }, n.delta === null ? "" : (n.delta > 0 ? "+" : "") + n1(n.delta)),
+        h("td", { class: "c" }, n.grasa === null ? "—" : pill(M.lvlDev(n.devGrasa), n1(n.grasa))),
+        h("td", { class: "c" }, n.imo === null ? "—" : pill(M.lvlDev(n.devImo), n1(n.imo, 2))),
+        h("td", { class: "c" }, n.perdida === null ? "" : pill(M.lvlLoss(n.perdida), pct(n.perdida))),
+        h("td", null, f.load === null ? h("span", { class: "muted small" }, "sin datos") : h("div", { title: n1(f.load, 0) + " UA" },
+          h("div", { class: "small" }, n1(f.load, 0)), h("div", { class: "bar" }, h("span", { style: `width:${Math.round(100 * f.load / maxLoad)}%` })))),
+        h("td", { class: "c" }, f.acwr === null ? "—" : pill(M.lvlAcwr(f.acwr), n1(f.acwr, 2))),
+        h("td", { class: "c" }, f.well === null ? "—" : pill(M.lvlWell(f.well), n1(f.well))),
+        h("td", null, f.molestias ? h("span", null, pill("a", String(f.molestias)), " ", h("span", { class: "mini" }, f.zonas.join(", "))) : ""),
+        h("td", null, s.fisio.n ? h("div", { class: "mini" }, `${s.fisio.n} · ${s.fisio.trat.join(", ")}`) : ""),
+        h("td", null, s.read ? pill("p", "Fase " + (s.read.fase.match(/^\d/) || ["?"])[0]) : ""),
+        h("td", { class: "num" }, s.coach.min === null ? "" : n1(s.coach.min, 0)),
+        h("td", { class: "num" }, s.coach.rend === null ? "" : n1(s.coach.rend)),
+        h("td", null, h("div", { class: "mini" }, s.coach.comment))));
+    });
+    if (!list.length) tb.append(h("tr", null, h("td", { colspan: 17, class: "empty" }, "No hay jugadores con este filtro.")));
+    app.append(h("div", { class: "tablewrap" }, h("table", { class: "t" }, thead, tb)));
+    app.append(h("p", { class: "muted small" }, "Semáforos: % grasa e IMO frente al objetivo de cada jugador (verde ≤1 % de desviación, ámbar 1-5 %, rojo >5 %). ACWR: carga de los últimos 7 días / media semanal de los 28 anteriores (verde 0,8-1,3, rojo >1,5); es solo una referencia de cómo varía la carga, no predice lesiones. Wellness medio 5-25 (verde ≥18, rojo <15). Pérdida de peso en partido: verde ≤1 %, rojo >2 %."));
+  }
+  function kpi(lvl, lab, val, sub) { return h("div", { class: "card kpi " + lvl }, h("div", { class: "lab" }, lab), h("div", { class: "val" }, val), sub ? h("div", { class: "sub" }, sub) : null); }
+
+  // ===== 2. JUGADOR =====
+  function pageJugador(app) {
+    const D = state.D, p = D.players.find(x => x.name === state.player);
+    const sel = h("select", { "aria-label": "Jugador", onchange: e => { state.player = e.target.value; render(); } });
+    let og = null, lp = null;
+    D.players.forEach(x => { if (x.pos !== lp) { og = h("optgroup", { label: x.pos || "Sin posición" }); sel.append(og); lp = x.pos; } og.append(h("option", { value: x.name, selected: x.name === state.player }, x.name)); });
+    app.append(h("div", { class: "toolbar" }, h("strong", null, "Jugador"), sel));
+    if (!p) { app.append(h("p", { class: "empty" }, "No hay jugadores en la Plantilla.")); return; }
+    const s = M.status(D, p, state.ws), b = D.byPlayer[p.name];
+    app.append(h("div", { class: "card", style: "margin-bottom:14px" }, h("div", { class: "phead" },
+      h("div", { class: "avatar" }, p.dorsal || p.name.split(" ").map(w => w[0]).slice(0, 2).join("")),
+      h("div", { style: "flex:1;min-width:200px" }, h("div", { class: "pname" }, p.name),
+        h("div", { class: "pmeta" }, [p.pos, p.line, age(p.birth) !== null ? age(p.birth) + " años" : "", p.height ? n1(p.height, 0) + " cm" : ""].filter(Boolean).join(" · "))),
+      h("div", null, pill(M.lvlMed(s.med.estado), s.med.estado), s.med.estado !== "Apto" && s.med.adapt ? h("div", { class: "mini", style: "margin-top:4px" }, [s.med.adapt, s.med.motivo].filter(Boolean).join(" · ")) : null,
+        s.read ? h("div", { style: "margin-top:4px" }, pill("p", "Readaptación: " + s.read.fase)) : null))));
+    const st = (lab, val, lvl, obj) => h("div", { class: "stat " + (lvl && lvl !== "n" ? lvl : "") }, h("div", { class: "lab" }, lab), h("div", { class: "val" }, val), obj ? h("div", { class: "obj" }, obj) : null);
+    const n = s.nut, f = s.pf;
+    const mol4 = b.prep_fisica.filter(r => r._d >= state.ws - 21 && r._d <= state.ws + 6 && M.str(r["Molestia"]) === "Sí").length;
+    app.append(h("div", { class: "card", style: "margin-bottom:14px" }, h("h3", null, weekTitle()), h("div", { class: "stat-grid" },
+      st("Peso (kg)", n1(n.peso), null, n.delta === null ? "" : `Δ ${(n.delta > 0 ? "+" : "") + n1(n.delta)} kg vs previa`),
+      st("% grasa", n1(n.grasa), M.lvlDev(n.devGrasa), "Objetivo " + (objTxt(p.obj.fatMin, p.obj.fatMax, 0) || "—")),
+      st("IMO", n1(n.imo, 2), M.lvlDev(n.devImo), "Objetivo " + (objTxt(p.obj.imoMin, p.obj.imoMax) || "—")),
+      st("Σ8 pliegues (mm)", n1(n.s8), M.lvlDev(n.devS8), "Objetivo " + (objTxt(null, p.obj.s8Max, 0) || "—")),
+      st("Masa muscular (kg)", n1(n.mm), null, n.fecha ? "Medición " + M.fmt(n.fecha) : ""),
+      st("Carga semanal (UA)", f.load === null ? "—" : n1(f.load, 0), null, f.sessions + " sesiones"),
+      st("ACWR", n1(f.acwr, 2), M.lvlAcwr(f.acwr), "Objetivo 0,8–1,3"),
+      st("Wellness medio", n1(f.well), M.lvlWell(f.well), "Escala 5–25"),
+      st("Molestias (4 sem.)", String(mol4), mol4 ? "a" : null, s.pf.zonas.join(", ")),
+      st("Último CMJ (cm)", n1(M.num(f.cmj))),
+      st("Minutos (semana)", s.coach.min === null ? "—" : n1(s.coach.min, 0), null, s.coach.rend === null ? "" : "Rendimiento " + n1(s.coach.rend)))));
+    // gráficos
+    const anth = b.nutricion.filter(r => M.num(r["% grasa"]) !== null || M.num(r["Masa muscular (kg)"]) !== null);
+    const c1 = h("canvas"), c2 = h("canvas"), c3 = h("canvas");
+    app.append(h("div", { class: "grid two", style: "margin-bottom:14px" },
+      h("div", { class: "card" }, h("h3", null, h("span", { class: "dot", style: "background:var(--nu)" }), "Peso y masa muscular"), anth.length ? h("div", { class: "chartbox" }, c1) : h("p", { class: "empty" }, "Sin mediciones.")),
+      h("div", { class: "card" }, h("h3", null, h("span", { class: "dot", style: "background:var(--nu)" }), "% grasa e IMO frente al objetivo"), anth.length ? h("div", { class: "chartbox" }, c2) : h("p", { class: "empty" }, "Sin mediciones.")),
+      h("div", { class: "card" }, h("h3", null, h("span", { class: "dot", style: "background:var(--pf)" }), "Carga semanal y wellness · 8 semanas"), h("div", { class: "chartbox" }, c3))));
+    if (anth.length) {
+      const lab = anth.map(r => M.fmt(r._d, "short"));
+      chart(c1, { type: "line", data: { labels: lab, datasets: [
+        { label: "Peso (kg)", data: anth.map(r => M.num(r["Peso (kg)"])), borderColor: "#c55a11", backgroundColor: "#c55a11", tension: 0, spanGaps: true },
+        { label: "Masa muscular (kg)", data: anth.map(r => M.num(r["Masa muscular (kg)"])), borderColor: "#548235", backgroundColor: "#548235", tension: 0, spanGaps: true }] },
+        options: { maintainAspectRatio: false, plugins: { legend: { position: "bottom" } } } });
+      const ds = [
+        { label: "% grasa", data: anth.map(r => M.num(r["% grasa"])), borderColor: "#7f6000", backgroundColor: "#7f6000", yAxisID: "y", spanGaps: true },
+        { label: "IMO", data: anth.map(r => M.num(r["IMO"])), borderColor: "#0b3c8c", backgroundColor: "#0b3c8c", yAxisID: "y1", spanGaps: true }];
+      const flat = (v, lab, col, ax) => v === null ? null : { label: lab, data: anth.map(() => v), borderColor: col, borderDash: [5, 4], borderWidth: 1.2, pointRadius: 0, yAxisID: ax };
+      [flat(p.obj.fatMax, "Máx. % grasa", "#b5a26a", "y"), flat(p.obj.imoMin, "IMO mín.", "#8fa6cf", "y1"), flat(p.obj.imoMax, "IMO máx.", "#8fa6cf", "y1")].forEach(x => x && ds.push(x));
+      chart(c2, { type: "line", data: { labels: lab, datasets: ds }, options: { maintainAspectRatio: false, plugins: { legend: { position: "bottom", labels: { boxWidth: 12 } } },
+        scales: { y: { position: "left", title: { display: true, text: "% grasa" } }, y1: { position: "right", grid: { drawOnChartArea: false }, title: { display: true, text: "IMO" } } } } });
+    }
+    const weeks = [...Array(8)].map((_, i) => state.ws - 7 * (7 - i));
+    const pf = b.prep_fisica;
+    chart(c3, { data: { labels: weeks.map(w => M.fmt(w, "short")), datasets: [
+      { type: "bar", label: "sRPE (UA)", data: weeks.map(w => M.weekLoad(pf, w)), backgroundColor: weeks.map(w => w === state.ws ? "#548235" : "#a9c79a"), yAxisID: "y" },
+      { type: "line", label: "Wellness medio", data: weeks.map(w => { const x = pf.filter(r => r._d >= w && r._d <= w + 6).map(r => M.num(r["Wellness (5-25)"])).filter(v => v !== null); return x.length ? x.reduce((a, c) => a + c, 0) / x.length : null; }),
+        borderColor: "#2e75b6", backgroundColor: "#2e75b6", yAxisID: "y1", spanGaps: true }] },
+      options: { maintainAspectRatio: false, plugins: { legend: { position: "bottom" } }, scales: { y: { beginAtZero: true, title: { display: true, text: "UA" } }, y1: { position: "right", min: 5, max: 25, grid: { drawOnChartArea: false } } } } });
+    // historiales
+    const hist = (title, col, rows, cols) => h("div", { class: "card" }, h("h3", null, h("span", { class: "dot", style: "background:" + col }), title),
+      rows.length ? h("table", { class: "h" }, h("thead", null, h("tr", null, cols.map(c => h("th", null, c[0])))),
+        h("tbody", null, rows.map(r => h("tr", null, cols.map(c => h("td", null, c[1](r))))))) : h("p", { class: "empty" }, "Sin registros."));
+    const lastN = (arr, k) => arr.slice(-k).reverse();
+    const dt = r => M.fmt(r._d, "short");
+    app.append(h("div", { class: "grid two" },
+      hist("Medicina", AREA_COL.medicina, lastN(b.medicina, 6), [["Fecha", dt], ["Estado", r => pill(M.lvlMed(M.str(r["Estado"])), M.str(r["Estado"]))], ["Adaptación", r => M.str(r["Adaptación"])], ["Motivo", r => M.str(r["Motivo"])], ["Retorno", r => M.fmt(M.toDay(r["Retorno previsto"]), "short")]]),
+      hist("Fisioterapia", AREA_COL.fisioterapia, lastN(b.fisioterapia, 6), [["Fecha", dt], ["Región", r => M.str(r["Región"])], ["Tratamiento", r => M.str(r["Tratamiento"])], ["EVA", r => `${M.str(r["EVA pre (0-10)"])} → ${M.str(r["EVA post (0-10)"])}`]]),
+      hist("Readaptación", AREA_COL.readaptacion, lastN(b.readaptacion, 5), [["Fecha", dt], ["Fase", r => M.str(r["Fase"])], ["Criterios superados", r => M.str(r["Criterios superados"])], ["Alta prevista", r => M.fmt(M.toDay(r["Alta prevista"]), "short")]]),
+      hist("Entrenadores", AREA_COL.entrenadores, lastN(b.entrenadores, 6), [["Fecha", dt], ["Tipo", r => M.str(r["Tipo"])], ["Min", r => M.str(r["Minutos"])], ["Rend.", r => M.str(r["Rendimiento (1-5)"])], ["Comentario", r => M.str(r["Comentario"]) || M.str(r["Foco de mejora"])]])));
+  }
+
+  // ===== 3. CARGA =====
+  function pageCarga(app) {
+    const D = state.D, all = filtered(statuses());
+    const weeks = [...Array(8)].map((_, i) => state.ws - 7 * (7 - i));
+    app.append(h("h2", { class: "page-title" }, "Carga y wellness"), h("p", { class: "page-sub" }, "sRPE semanal por jugador · últimas 8 semanas hasta la seleccionada"));
+    app.append(toolbar());
+    const loads = all.map(x => weeks.map(w => M.weekLoad(D.byPlayer[x.p.name].prep_fisica, w)));
+    const mx = Math.max(1, ...loads.flat());
+    const tb = h("tbody"); let lp = null;
+    all.forEach((x, i) => {
+      if (x.p.pos !== lp) { tb.append(h("tr", { class: "sec" }, h("td", { class: "sticky" }, x.p.pos), h("td", { colspan: weeks.length + 2 }))); lp = x.p.pos; }
+      tb.append(h("tr", { class: "p" }, h("td", { class: "sticky" }, h("a", { class: "plink", href: "#", onclick: () => goPlayer(x.p.name) }, x.p.name)),
+        loads[i].map(v => { const a = v / mx; return h("td", { class: "hm", style: v ? `background:rgba(84,130,53,${(0.08 + 0.8 * a).toFixed(2)});color:${a > 0.55 ? "#fff" : "#1b1f27"}` : "" }, v ? n1(v, 0) : ""); }),
+        h("td", { class: "c" }, x.s.pf.acwr === null ? "—" : pill(M.lvlAcwr(x.s.pf.acwr), n1(x.s.pf.acwr, 2))),
+        h("td", { class: "c" }, x.s.pf.well === null ? "—" : pill(M.lvlWell(x.s.pf.well), n1(x.s.pf.well)))));
+    });
+    app.append(h("div", { class: "tablewrap", style: "margin-bottom:14px" }, h("table", { class: "t heat" },
+      h("thead", null, h("tr", null, h("th", { class: "sticky" }, "Jugador"), weeks.map(w => h("th", { class: "c" }, M.fmt(w, "short"))), h("th", null, "ACWR"), h("th", null, "Wellness"))), tb)));
+    // gráfico por línea + molestias
+    const c = h("canvas");
+    const mol = D.areas.prep_fisica.filter(r => r._d >= state.ws && r._d <= state.ws + 6 && M.str(r["Molestia"]) === "Sí").reverse();
+    app.append(h("div", { class: "grid two" },
+      h("div", { class: "card" }, h("h3", null, "Carga media por jugador y línea"), h("div", { class: "chartbox" }, c)),
+      h("div", { class: "card" }, h("h3", null, "Molestias referidas esta semana"), mol.length ? h("table", { class: "h" },
+        h("thead", null, h("tr", null, ["Fecha", "Jugador", "Zona", "Intensidad"].map(t => h("th", null, t)))),
+        h("tbody", null, mol.map(r => h("tr", null, h("td", null, M.fmt(r._d, "short")), h("td", null, M.str(r["Jugador"])), h("td", null, M.str(r["Zona molestia"])), h("td", null, M.str(r["Intensidad molestia (0-10)"])))))) : h("p", { class: "empty" }, "Nadie ha referido molestias."))));
+    const byLine = l => weeks.map(w => { const ps = D.players.filter(p => p.line === l).map(p => M.weekLoad(D.byPlayer[p.name].prep_fisica, w)).filter(v => v > 0); return ps.length ? ps.reduce((a, b) => a + b, 0) / ps.length : null; });
+    chart(c, { type: "bar", data: { labels: weeks.map(w => M.fmt(w, "short")), datasets: [
+      { label: "Delanteros", data: byLine("Delantero"), backgroundColor: "#0b3c8c" }, { label: "Tres cuartos", data: byLine("Tres cuartos"), backgroundColor: "#6c9bd2" }] },
+      options: { maintainAspectRatio: false, plugins: { legend: { position: "bottom" } }, scales: { y: { beginAtZero: true, title: { display: true, text: "sRPE medio (UA)" } } } } });
+  }
+
+  // ===== 4. COMPOSICIÓN =====
+  function pageComposicion(app) {
+    const all = filtered(statuses()).filter(x => x.s.nut.grasa !== null || x.s.nut.imo !== null);
+    app.append(h("h2", { class: "page-title" }, "Composición corporal"), h("p", { class: "page-sub" }, "Última medición de cada jugador frente a su objetivo"));
+    app.append(toolbar());
+    const lv = x => [x.s.nut.devGrasa, x.s.nut.devImo, x.s.nut.devS8];
+    const worst = x => Math.max(...lv(x).map(d => d ?? 0));
+    const inObj = all.filter(x => worst(x) <= C.THRESHOLDS.objective.amber).length;
+    app.append(h("div", { class: "grid kpis" }, kpi("g", "Dentro de objetivo", inObj), kpi("a", "Cerca (≤5 %)", all.filter(x => worst(x) > C.THRESHOLDS.objective.amber && worst(x) <= C.THRESHOLDS.objective.red).length),
+      kpi("r", "Fuera (>5 %)", all.filter(x => worst(x) > C.THRESHOLDS.objective.red).length), kpi("n", "Medidos", all.length)));
+    const c = h("canvas");
+    app.append(h("div", { class: "card", style: "margin-bottom:14px" }, h("h3", null, "% grasa frente a IMO"), h("div", { class: "chartbox", style: "height:340px" }, c)));
+    const pts = l => all.filter(x => x.p.line === l && x.s.nut.grasa !== null && x.s.nut.imo !== null).map(x => ({ x: x.s.nut.grasa, y: x.s.nut.imo, name: x.p.name }));
+    chart(c, { type: "scatter", data: { datasets: [{ label: "Delanteros", data: pts("Delantero"), backgroundColor: "#0b3c8c", pointRadius: 5 }, { label: "Tres cuartos", data: pts("Tres cuartos"), backgroundColor: "#e08a2c", pointRadius: 5 }] },
+      options: { maintainAspectRatio: false, plugins: { legend: { position: "bottom" }, tooltip: { callbacks: { label: ctx => `${ctx.raw.name}: ${n1(ctx.raw.x)} % grasa · IMO ${n1(ctx.raw.y, 2)}` } } },
+        scales: { x: { title: { display: true, text: "% grasa (Yuhasz)" } }, y: { title: { display: true, text: "IMO" } } } } });
+    const rows = [...all].sort((a, b) => worst(b) - worst(a));
+    const cell = (v, d, dev, obj) => h("td", { class: "c" }, v === null ? "—" : h("span", null, pill(M.lvlDev(dev), n1(v, d)), h("div", { class: "mini" }, obj ? "obj. " + obj : "")));
+    app.append(h("div", { class: "tablewrap" }, h("table", { class: "t" },
+      h("thead", null, h("tr", null, ["Jugador", "Posición", "Medición", "Peso", "% grasa", "IMO", "Σ8 pliegues", "Masa muscular"].map((t, i) => h("th", { class: i === 0 ? "sticky" : null }, t)))),
+      h("tbody", null, rows.map(x => { const n = x.s.nut, o = x.p.obj; return h("tr", { class: "p" },
+        h("td", { class: "sticky" }, h("a", { class: "plink", href: "#", onclick: () => goPlayer(x.p.name) }, x.p.name)), h("td", null, x.p.pos), h("td", null, M.fmt(n.fecha)),
+        h("td", { class: "num" }, n1(n.peso)), cell(n.grasa, 1, n.devGrasa, objTxt(o.fatMin, o.fatMax, 0)), cell(n.imo, 2, n.devImo, objTxt(o.imoMin, o.imoMax)),
+        cell(n.s8, 1, n.devS8, objTxt(null, o.s8Max, 0)), h("td", { class: "num" }, n1(n.mm))); })))));
+  }
+
+  // ===== 5. CALENDARIO =====
+  function pageCalendario(app) {
+    const D = state.D, ag = D.agenda, today = M.todayDay();
+    app.append(h("h2", { class: "page-title" }, "Calendario competitivo y de staff"),
+      h("p", { class: "page-sub" }, "Lunes a domingo. MD = día de partido; MD-n, días que faltan; MD+n, días desde el último. Los eventos se añaden en la pestaña Agenda del Sheet central."));
+    app.append(h("div", { class: "legend" }, h("span", null, pill("n", "MD-n / MD+n"), " microciclo"), h("span", null, h("span", { class: "pill", style: "background:var(--vrac);color:#fff" }, "Partido")),
+      h("span", null, h("span", { class: "pill", style: "background:#fff6dc;color:#6b4e00" }, "Staff / intervención")), h("span", null, pill("g", "Sin partido"), " semana libre de competición")));
+    const start = M.dayToDate(state.ws + 6); let y = start.getUTCFullYear(), m = start.getUTCMonth();
+    const lastEv = ag.length ? M.dayToDate(ag[ag.length - 1].day) : start; const endKey = lastEv.getUTCFullYear() * 12 + lastEv.getUTCMonth();
+    const dayOf = (yy, mm, dd) => M.toDay(`${dd}/${mm + 1}/${yy}`);
+    let guard = 0;
+    while (y * 12 + m <= endKey && guard++ < 14) {
+      const first = dayOf(y, m, 1), lastD = dayOf(m === 11 ? y + 1 : y, (m + 1) % 12, 1) - 1;
+      const gStart = M.monday(first), gEnd = M.monday(lastD) + 6;
+      const mondaysIn = []; for (let d = M.monday(first) + (M.weekday(first) === 0 ? 0 : 7); d <= lastD; d += 7) mondaysIn.push(d);
+      const matchesIn = ag.filter(e => e.isMatch && e.day >= first && e.day <= lastD).length;
+      const freeWeeks = mondaysIn.filter(w => !ag.some(e => e.isMatch && e.day >= w && e.day <= w + 6)).length;
+      const grid = h("div", { class: "cal" }, h("div", { class: "dh" }, "Sem"), M.DAYS.map(d => h("div", { class: "dh" }, d)), h("div", { class: "dh" }, "Semana"));
+      for (let w = gStart; w <= gEnd; w += 7) {
+        grid.append(h("div", { class: "wk" }, String(M.isoWeek(w))));
+        for (let d = w; d < w + 7; d++) {
+          const md = M.mdCode(ag, d), evs = ag.filter(e => e.day === d), out = d < first || d > lastD;
+          grid.append(h("div", { class: "day" + (out ? " out" : "") + (md === "MD" ? " match" : "") + (d === today ? " today" : "") },
+            h("div", { class: "dn" }, h("span", null, String(M.dayToDate(d).getUTCDate())), h("span", { class: "md" }, md)),
+            evs.map(e => h("div", { class: "ev" + (e.isMatch ? " m" : ""), title: [e.desc, e.place].filter(Boolean).join(" · ") }, e.desc))));
+        }
+        const nMatch = ag.filter(e => e.isMatch && e.day >= w && e.day <= w + 6).length;
+        grid.append(h("div", { class: "ws " + (nMatch ? "busy" : "free") }, nMatch ? `${nMatch} partido${nMatch > 1 ? "s" : ""}` : "Sin partido"));
+      }
+      app.append(h("div", { class: "month" }, h("div", { class: "month-head" }, h("span", { class: "mname" }, `${M.MONTHS[m]} ${y}`),
+        h("span", { class: "msum" }, `${mondaysIn.length} semanas · ${freeWeeks} sin partido · ${matchesIn} partido${matchesIn === 1 ? "" : "s"}`)), grid));
+      m++; if (m === 12) { m = 0; y++; }
+    }
+  }
+
+  // ---------- arranque ----------
+  document.querySelectorAll("#tabs button").forEach(b => b.addEventListener("click", () => { state.page = b.dataset.page; render(); }));
+  $("authBtn").addEventListener("click", () => state.token ? logout() : login());
+  $("refreshBtn").addEventListener("click", refresh);
+  buildWeeks(); setAuthUI(false);
+  if (DEMO) { $("authBtn").hidden = true; const p = params.get("page"); if (p) state.page = p; refresh(); }
+  else { $("welcomeLogin").addEventListener("click", login); if (!C.CLIENT_ID || !C.SPREADSHEET_ID) banner("Dashboard sin configurar: rellena CLIENT_ID y SPREADSHEET_ID en js/config.js (ver README). Mientras tanto puedes abrir la demostración.", true); }
+})();

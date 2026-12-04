@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>VRAC · Plan de rendimiento</title>
+<link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <div class="crest" aria-hidden="true"><img src="assets/escudo.png" alt="" onerror="this.remove()"><span>V</span></div>
+    <div>
+      <div class="brand-title">VRAC Quesos Entrepinares</div>
+      <div class="brand-sub">Plan de rendimiento · Primer equipo</div>
+    </div>
+  </div>
+  <div class="top-controls">
+    <label class="week">Semana
+      <select id="weekSel" aria-label="Semana"></select>
+    </label>
+    <button id="refreshBtn" class="btn ghost" type="button" title="Volver a leer los datos">Actualizar</button>
+    <button id="authBtn" class="btn" type="button">Iniciar sesión</button>
+  </div>
+</header>
+
+<nav class="tabs" id="tabs" role="tablist">
+  <button data-page="equipo" class="active" role="tab">Equipo</button>
+  <button data-page="jugador" role="tab">Jugador</button>
+  <button data-page="carga" role="tab">Carga y wellness</button>
+  <button data-page="composicion" role="tab">Composición corporal</button>
+  <button data-page="calendario" role="tab">Calendario</button>
+</nav>
+
+<div id="banner" class="banner" hidden></div>
+
+<main id="app">
+  <section class="welcome" id="welcome">
+    <h1>Panel del staff</h1>
+    <p>Inicia sesión con la cuenta de Google que tiene acceso al Sheet central del VRAC. Los datos se leen directamente de Google Sheets con tu cuenta y no se guardan en esta web.</p>
+    <button id="welcomeLogin" class="btn big" type="button">Iniciar sesión con Google</button>
+    <p class="muted">¿Solo quieres ver cómo funciona? <a href="?demo=1">Abrir la versión de demostración</a> (jugadores ficticios).</p>
+  </section>
+</main>
+
+<footer class="foot">
+  <span id="dataInfo"></span>
+  <span>Datos leídos con tu cuenta de Google · no se almacenan en este sitio</span>
+</footer>
+
+<script src="vendor/chart.umd.min.js"></script>
+<script src="js/config.js"></script>
+<script src="js/schema.js"></script>
+<script src="js/demo.js"></script>
+<script src="js/model.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
