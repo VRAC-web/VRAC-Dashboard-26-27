@@ -78,10 +78,41 @@
       day: toDay(r["Fecha"]), hour: r["Hora"], type: str(r["Tipo"]), desc: str(r["Descripción"]), area: str(r["Área"]), place: str(r["Lugar"]),
       isMatch: str(r["Tipo"]).toLowerCase().startsWith("partido")
     })).sort((a, b) => a.day - b.day);
+    // ---- formulario de wellness ----
+    const W = window.VRAC_CONFIG.WELLNESS;
+    const alias = {};
+    (raw.alias || []).slice(1).forEach(r => { const a = str(r[0]), j = str(r[1]); if (a && j) alias[a.toLowerCase()] = j; });
+    const wl = [];
+    const wv = raw.wellness || [];
+    if (wv.length > 1) {
+      const head = wv[0].map(h => str(h).toLowerCase());
+      const col = kw => head.findIndex(h => h.includes(kw));
+      const ci = { ts: col("marca temporal"), name: col("jugador"), avail: col("puedes entrenar"), why: col("por qué"),
+        horas: col("horas"), rpe: col("rpe"), zona: col("dolor muscular"), com: col("comentarios"), peso: col("peso") };
+      W.ITEMS.forEach(it => ci[it.key] = col(it.match));
+      const sinAlias = new Set();
+      for (let i = 1; i < wv.length; i++) {
+        const r = wv[i]; if (!r || !str(r[ci.name])) continue;
+        const raw_ = str(r[ci.name]), pl = alias[raw_.toLowerCase()] || (names.has(raw_) ? raw_ : null);
+        const d = toDay(r[ci.ts]); if (d === null) continue;
+        if (!pl) { sinAlias.add(raw_); continue; }
+        const o = { _d: d, _i: i, player: pl, avail: str(r[ci.avail]), why: str(r[ci.why]), horas: num(r[ci.horas]), rpe: num(r[ci.rpe]),
+          zona: str(r[ci.zona]), com: str(r[ci.com]), peso: num(r[ci.peso]) };
+        const scores = [];
+        W.ITEMS.forEach(it => { const v = ci[it.key] >= 0 ? num(r[ci[it.key]]) : null; o[it.key] = v;
+          if (v !== null) { const x = Math.min(Math.max(v, 1), W.ESCALA_MAX); scores.push(it.mejor === "bajo" ? (W.ESCALA_MAX - x) / (W.ESCALA_MAX - 1) : (x - 1) / (W.ESCALA_MAX - 1)); } });
+        o.score = scores.length ? 100 * scores.reduce((a, b) => a + b, 0) / scores.length : null;
+        if (o.peso !== null && (o.peso < 40 || o.peso > 200)) o.peso = null;
+        wl.push(o);
+      }
+      if (sinAlias.size) warnings.push(`Wellness: nombres del formulario sin asignar en Alias_wellness: ${[...sinAlias].join(", ")}`);
+      wl.sort((a, b) => a._d - b._d || a._i - b._i);
+    }
     const byPlayer = {};
-    players.forEach(p => { byPlayer[p.name] = {}; S.areas.forEach(a => byPlayer[p.name][a.key] = []); });
+    players.forEach(p => { byPlayer[p.name] = { wellness: [] }; S.areas.forEach(a => byPlayer[p.name][a.key] = []); });
+    wl.forEach(o => { if (byPlayer[o.player]) byPlayer[o.player].wellness.push(o); });
     S.areas.forEach(a => areas[a.key].forEach(r => { const n = str(r["Jugador"]); if (byPlayer[n]) byPlayer[n][a.key].push(r); }));
-    return { players, areas, agenda, byPlayer, warnings };
+    return { players, areas, agenda, byPlayer, warnings, wellness: wl, hasWellness: wl.length > 0 };
   }
 
   // ---- semáforos ----
@@ -94,6 +125,12 @@
   const lvlDev = d => d === null ? "n" : d > T.objective.red ? "r" : d > T.objective.amber ? "a" : "g";
   const lvlAcwr = v => v === null ? "n" : v > T.acwr.danger ? "r" : (v < T.acwr.low || v > T.acwr.high) ? "a" : "g";
   const lvlWell = v => v === null ? "n" : v < T.wellness.red ? "r" : v < T.wellness.amber ? "a" : "g";
+  const lvlWf = w => {
+    if (!w || w.score === null) return "n";
+    const TW = T.wellnessScore, TZ = T.wellnessZ;
+    if (w.z !== null) return w.z <= TZ.red ? "r" : w.z <= TZ.amber ? "a" : "g";
+    return w.score < TW.red ? "r" : w.score < TW.amber ? "a" : "g";
+  };
   const lvlLoss = v => v === null ? "n" : v > T.weightLoss.red ? "r" : v > T.weightLoss.amber ? "a" : "g";
   const lvlMed = s => s === "Apto" ? "g" : s === "Apto modificado" ? "a" : s === "No apto" ? "r" : "n";
 
@@ -138,6 +175,26 @@
              well: avg(wk.map(r => num(r["Wellness (5-25)"])).filter(x => x !== null)),
              molestias: mol.length, zonas: uniq(mol.map(r => str(r["Zona molestia"]))),
              cmj: (last(pf.filter(r => r._d <= we), r => num(r["CMJ (cm)"]) !== null) || {})["CMJ (cm)"] ?? null };
+    // wellness (formulario)
+    const wf = b.wellness;
+    if (wf.length || D.hasWellness) {
+      const end2 = Math.min(we, todayDay());
+      const inW = wf.filter(r => inRange(r, ws, we));
+      const base = wf.filter(r => r._d >= ws - 28 && r._d < ws && r.score !== null).map(r => r.score);
+      const sc = inW.map(r => r.score).filter(x => x !== null);
+      const mean = avg(sc), bm = avg(base);
+      const sd = base.length > 1 ? Math.sqrt(base.reduce((s, x) => s + (x - bm) ** 2, 0) / (base.length - 1)) : null;
+      const lastR = last(wf, r => r._d <= end2);
+      const z = mean !== null && sd && base.length >= window.VRAC_CONFIG.WELLNESS.MIN_BASE ? (mean - bm) / sd : null;
+      const zonas = uniq(inW.map(r => r.zona).flatMap(zz => zz.split(/,\s*/)).filter(zz => zz && !/^nada$/i.test(zz) && !/^otro$/i.test(zz)));
+      o.wf = { n: inW.length, score: mean, base: bm, z, last: lastR, noDisp: inW.filter(r => /^no/i.test(r.avail)),
+               horas: avg(inW.map(r => r.horas).filter(x => x !== null)), zonas,
+               peso: (last(wf, r => r._d <= end2 && r.peso !== null) || {}).peso ?? null,
+               comments: inW.filter(r => r.com).map(r => r.com) };
+      o.pf.well = null; // el wellness sale del formulario
+      o.pf.zonas = uniq([...o.pf.zonas, ...zonas]);
+      o.pf.molestias = Math.max(o.pf.molestias, inW.filter(r => r.zona && !/^nada$/i.test(r.zona)).length);
+    }
     // fisio
     const fi = b.fisioterapia.filter(r => inRange(r, ws, we));
     o.fisio = { n: fi.length, trat: uniq(fi.map(r => `${str(r["Tratamiento"])}${str(r["Región"]) ? " (" + str(r["Región"]) + ")" : ""}`)) };
@@ -163,5 +220,5 @@
   }
 
   window.VRAC_MODEL = { toDay, dayToDate, todayDay, monday, weekday, fmt, MONTHS, DAYS, num, str, isoWeek, prepare, status, weekLoad,
-    devFrom, lvlDev, lvlAcwr, lvlWell, lvlLoss, lvlMed, mdCode, last };
+    devFrom, lvlDev, lvlAcwr, lvlWell, lvlWf, lvlLoss, lvlMed, mdCode, last };
 })();

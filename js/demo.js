@@ -107,5 +107,23 @@ window.VRAC_DEMO = function () {
    [D(2026, 12, 9), "Reunión de staff", "Reunión de staff (ejemplo)", "Instalaciones club"], [D(2026, 12, 16), "Medición antropométrica", "Antropometría ISAK (ejemplo)", "Instalaciones club"],
    [D(2027, 1, 12), "Test físico", "Test CMJ y sprint (ejemplo)", "Instalaciones club"]]
     .forEach(([d, t, desc, l]) => ag.push([d, "", t, desc, "Staff completo", l, ""]));
-  return { plantilla, objetivos: [S.objCols], agenda: ag, areas };
+  // formulario de wellness (escala 1-10 como el real; los jugadores firman con apodo)
+  const wh = ["Marca temporal", "JUGADOR/PLAYER", "¿Puedes entrenar? ¿Are you available to train?", "Si tu respuesta fue no, ¿por qué? /If your answer was no, explain why ",
+    "¿Qué tal has dormido?/How did you sleep?", "¿Cuantas horas has dormido? / How many hours have you slept?", "RPE", "Fatiga/Fatigue", "Estrés/Stress", "Humor/Mood",
+    "Molestia muscular /Muscle soreness", "Dolor muscular / Muscle soreness", "Comentarios/Comments", "PESO/WEIGHT"];
+  const wellness = [wh], alias = [["Nombre en el formulario", "Jugador (Plantilla)", "Revisión"]];
+  players.forEach(p => alias.push([p.nm.split(" ")[0], p.nm, "OK"]));
+  const zonasW = ["Isquiotibial", "Lumbar y glúteo", "Rodilla", "Hombro", "Tobillo", "Adcutor"];
+  for (let d = mon - 55; d <= today; d++) {
+    if ((new Date(EPOCH + d * 864e5).getUTCDay() + 6) % 7 === 6) continue; // domingo sin formulario
+    players.forEach(p => {
+      if (rnd() < 0.25) return;
+      const bad = (d >= mon && (tired.includes(p.nm) || p.nm === sore)) ? 3 : 0;
+      const c = v => Math.max(1, Math.min(10, v));
+      const injured_ = p.nm === injured && d >= mon - 18;
+      wellness.push([d + 0.35, p.nm.split(" ")[0], injured_ ? "No" : "Si", injured_ ? "Lesión isquio" : "", c(ri(1, 4) + bad), ri(6, 9), ri(2, 8),
+        c(ri(1, 5) + bad), c(ri(1, 4) + (bad ? 2 : 0)), c(ri(6, 10) - bad), c(ri(1, 4) + bad), bad || rnd() < 0.15 ? pick(zonasW) : "Nada", "", rnd() < 0.3 ? rf(75, 120) : ""]);
+    });
+  }
+  return { plantilla, objetivos: [S.objCols], agenda: ag, areas, wellness, alias };
 };

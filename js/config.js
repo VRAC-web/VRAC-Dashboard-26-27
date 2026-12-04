@@ -9,6 +9,22 @@ window.VRAC_CONFIG = {
     acwr: { low: 0.8, high: 1.3, danger: 1.5 },
     wellness: { red: 15, amber: 18 },          // media 5-25: <15 rojo, 15-17,9 ámbar, ≥18 verde
     objective: { amber: 0.01, red: 0.05 },      // desviación frente al objetivo: ≤1 % verde, 1-5 % ámbar, >5 % rojo
-    weightLoss: { amber: 0.01, red: 0.02 }      // % pérdida de peso en partido
+    weightLoss: { amber: 0.01, red: 0.02 },     // % pérdida de peso en partido
+    wellnessScore: { red: 50, amber: 70 },      // índice 0-100 (100 = mejor): <50 rojo, 50-69 ámbar, ≥70 verde
+    wellnessZ: { red: -1, amber: -0.5 }         // frente a la media del propio jugador (28 días previos), en desviaciones típicas
+  },
+  // Formulario de wellness de los jugadores (pestañas Imp_wellness y Alias_wellness del Sheet central).
+  // ESCALA_MAX: puntuación máxima de cada pregunta (10 ahora; poner 5 cuando el formulario pase a 1-5).
+  // Cada pregunta se localiza por palabras de su encabezado; "mejor" indica qué extremo es el estado bueno.
+  WELLNESS: {
+    ESCALA_MAX: 10,
+    MIN_BASE: 7,  // respuestas mínimas en los 28 días previos para comparar con la media del jugador
+    ITEMS: [
+      { key: "sueno", label: "Sueño", match: "qué tal has dormido", mejor: "bajo" },
+      { key: "fatiga", label: "Fatiga", match: "fatiga", mejor: "bajo" },
+      { key: "estres", label: "Estrés", match: "estrés", mejor: "bajo" },
+      { key: "humor", label: "Humor", match: "humor", mejor: "alto" },
+      { key: "molestia", label: "Molestia muscular", match: "molestia muscular", mejor: "bajo" }
+    ]
   }
 };

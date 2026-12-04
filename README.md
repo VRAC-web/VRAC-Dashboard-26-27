@@ -75,6 +75,15 @@ Escudo: si subes el escudo del club como `assets/escudo.png`, aparece en la cabe
 
 Los datos se actualizan al abrir la página o pulsar **Actualizar**. La sesión de Google caduca cada hora aproximadamente; si aparece un aviso, vuelve a iniciar sesión.
 
+## Wellness (formulario de los jugadores)
+
+El dashboard lee el formulario de Google "Wellness 26/27" a través de dos pestañas del Sheet central:
+
+- **Imp_wellness**: importa las respuestas (Config, fila 8).
+- **Alias_wellness**: traduce el nombre o apodo con el que firma cada jugador ("Poncho", "E.T."…) a su nombre en la Plantilla. Si en la columna F aparece un nombre nuevo, añádelo en la columna A con su jugador.
+
+Índice de wellness 0-100 (100 = mejor estado): media de sueño, fatiga, estrés, humor y molestia muscular, reescaladas según la dirección de cada pregunta. Semáforo frente a la media del propio jugador en los 28 días previos (rojo ≤ -1 DE, ámbar ≤ -0,5 DE). Con menos de 7 respuestas previas se usan valores absolutos (verde ≥ 70, rojo < 50). Si el formulario pasa a escala 1-5, cambia `ESCALA_MAX` a 5 en `js/config.js`.
+
 ## 7. Reglas para que nada se rompa
 
 - No cambiar nombres de pestañas ni encabezados de columna; el dashboard los lee por nombre.
