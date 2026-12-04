@@ -382,29 +382,32 @@
       return h("th", { class: "day", title: t.nombre || "" }, h("div", { class: "dt" }, `${M.DAYS[M.weekday(d)]} ${dt.getUTCDate()}/${dt.getUTCMonth() + 1}`),
         h("div", { class: "ty " + t.color }, t.md ? `${t.md} · ${t.label}` : t.label)); };
     const val = (v, d = 0) => v === null || v === undefined ? "" : n1(v, d);
-    // ---- tabla por jugador: una columna por sesión + acumulado ----
+    // ---- tabla por jugador: cada sesión con subcolumnas (m totales · HSR · aceleraciones) + acumulado ----
+    const SUB = [["m", "dist"], ["HSR", "hsr"], ["Acel", "acc"]];
     const tb = h("tbody"); let lp = null; const byP = {};
     all.forEach(({ p }) => { byP[p.name] = Object.fromEntries(D.byPlayer[p.name].gps.filter(r => r._d >= ws && r._d <= we).map(r => [r._d, r])); });
-    const maxTot = Math.max(1, ...all.map(({ p }) => Object.values(byP[p.name]).reduce((t, r) => t + (r.dist || 0), 0)));
+    const ncol = (dates.length + 1) * SUB.length;
+    const sep = "border-left:2px solid var(--line)";
     all.forEach(({ p, s }) => {
-      if (p.pos !== lp) { tb.append(h("tr", { class: "sec" }, h("td", { class: "sticky" }, p.pos), h("td", { colspan: dates.length + 1 }))); lp = p.pos; }
+      if (p.pos !== lp) { tb.append(h("tr", { class: "sec" }, h("td", { class: "sticky" }, p.pos), h("td", { colspan: ncol }))); lp = p.pos; }
       const rs = byP[p.name], g = s.gps;
       tb.append(h("tr", { class: "p" }, h("td", { class: "sticky" }, h("a", { class: "plink", href: "#", onclick: () => goPlayer(p.name) }, p.name)),
-        dates.map(d => { const r = rs[d]; if (!r) return h("td", { class: "wc" }, h("span", { class: "muted small" }, "—"));
-          return h("td", { class: "wc", title: `${r.sesion} · ${val(r.dur)} min · ${val(r.mmin)} m/min` },
-            h("div", { style: "font-weight:700" }, val(r.dist) + " m"),
-            h("span", { class: "z" }, `HSR ${val(r.hsr)} · Acel ${val(r.acc)}`),
-            r.vmax !== null ? h("span", { class: "z" }, `Vmáx ${val(r.vmax, 1)}`) : null); }),
-        h("td", { class: "wc", style: "background:#f3f7f0" }, g.n ? [
-          h("div", { style: "font-weight:800" }, val(g.dist) + " m"),
-          h("div", { class: "bar", style: "margin:3px auto;max-width:90px" }, h("span", { style: `width:${Math.round(100 * (g.dist || 0) / maxTot)}%` })),
-          h("span", { class: "z" }, `HSR ${val(g.hsr)} · Acel ${val(g.acc)}`),
-          h("span", { class: "z" }, `${g.n} ses. · ${val(g.mmin)} m/min${g.vmax !== null ? " · Vmáx " + val(g.vmax, 1) : ""}`)] : h("span", { class: "muted small" }, "—"))));
+        dates.flatMap(d => { const r = rs[d];
+          return SUB.map(([, k], i) => h("td", { class: "num", style: i === 0 ? sep : null, title: r ? `${r.sesion} · ${val(r.dur)} min · ${val(r.mmin)} m/min${r.vmax !== null ? " · Vmáx " + val(r.vmax, 1) : ""}` : null },
+            r ? (k === "dist" ? h("strong", null, val(r[k])) : val(r[k])) : h("span", { class: "muted small" }, "—"))); }),
+        SUB.map(([, k], i) => h("td", { class: "num", style: (i === 0 ? sep + ";" : "") + "background:#f3f7f0", title: g.n ? `${g.n} sesiones · ${val(g.mmin)} m/min${g.vmax !== null ? " · Vmáx " + val(g.vmax, 1) : ""}` : null },
+          g.n ? (k === "dist" ? h("strong", null, val(g[k])) : val(g[k])) : h("span", { class: "muted small" }, "—")))));
     });
+    const headTop = h("tr", null, h("th", { class: "sticky" }),
+      dates.map(d => { const t = M.dayType(D, d), dt = M.dayToDate(d);
+        return h("th", { class: "day", colspan: SUB.length, style: sep, title: t.nombre || "" }, h("div", { class: "dt" }, `${M.DAYS[M.weekday(d)]} ${dt.getUTCDate()}/${dt.getUTCMonth() + 1}`),
+          h("div", { class: "ty " + t.color }, t.md ? `${t.md} · ${t.label}` : t.label)); }),
+      h("th", { class: "day", colspan: SUB.length, style: sep + ";background:#eef4ea" }, h("div", { class: "dt", style: "font-weight:800;color:var(--ink)" }, "Acumulado semana")));
+    const headSub = h("tr", null, h("th", { class: "sticky" }, "Jugador"),
+      [...dates, "acc"].flatMap(() => SUB.map(([lab], i) => h("th", { class: "c", style: (i === 0 ? sep : "") + ";text-align:right" }, lab === "m" ? "m totales" : lab === "HSR" ? "HSR (m)" : "Acel+dec"))));
     app.append(h("div", { class: "card", style: "margin-bottom:14px;padding:0" },
       h("div", { style: "padding:12px 16px 0" }, h("h3", null, h("span", { class: "dot", style: "background:var(--pf)" }), "GPS de la semana por jugador")),
-      dates.length ? h("div", { class: "tablewrap", style: "border:0" }, h("table", { class: "t wd" },
-        h("thead", null, h("tr", null, h("th", { class: "sticky" }, "Jugador"), dates.map(sesHead), h("th", { class: "day" }, h("div", { class: "dt", style: "font-weight:800;color:var(--ink)" }, "Acumulado semana")))), tb))
+      dates.length ? h("div", { class: "tablewrap", style: "border:0" }, h("table", { class: "t wd" }, h("thead", null, headTop, headSub), tb))
         : h("p", { class: "empty", style: "padding:0 16px 16px" }, "Sin sesiones de GPS registradas esta semana.")));
     // ---- delanteros vs tres cuartos ----
     const lines = ["Delantero", "Tres cuartos"];
