@@ -369,51 +369,78 @@
       `El partido (MD) siempre es rojo. Se puede fijar el color a mano en esa misma pestaña. Pasa el ratón por una celda para ver cada respuesta.`));
   }
 
-  // ===== 3. CARGA =====
+  // ===== 3. GPS =====
   function pageCarga(app) {
-    const D = state.D, all = filtered(statuses());
-    const weeks = [...Array(8)].map((_, i) => state.ws - 7 * (7 - i));
-    app.append(h("h2", { class: "page-title" }, "Carga y wellness"), h("p", { class: "page-sub" }, "sRPE semanal por jugador · últimas 8 semanas hasta la seleccionada"));
+    const D = state.D, ws = state.ws, we = ws + 6;
+    app.append(h("h2", { class: "page-title" }, "GPS"), h("p", { class: "page-sub" }, weekTitle() + " · datos de Catapult por sesión"));
+    if (!D.hasGps) { app.append(h("p", { class: "empty" }, "No hay datos de GPS (pestaña Imp_gps del Sheet central).")); return; }
     app.append(toolbar());
-    const loads = all.map(x => weeks.map(w => M.weekLoad(D.byPlayer[x.p.name].prep_fisica, w)));
-    const mx = Math.max(1, ...loads.flat());
-    const tb = h("tbody"); let lp = null;
-    all.forEach((x, i) => {
-      if (x.p.pos !== lp) { tb.append(h("tr", { class: "sec" }, h("td", { class: "sticky" }, x.p.pos), h("td", { colspan: weeks.length + 2 }))); lp = x.p.pos; }
-      tb.append(h("tr", { class: "p" }, h("td", { class: "sticky" }, h("a", { class: "plink", href: "#", onclick: () => goPlayer(x.p.name) }, x.p.name)),
-        loads[i].map(v => { const a = v / mx; return h("td", { class: "hm", style: v ? `background:rgba(84,130,53,${(0.08 + 0.8 * a).toFixed(2)});color:${a > 0.55 ? "#fff" : "#1b1f27"}` : "" }, v ? n1(v, 0) : ""); }),
-        h("td", { class: "c" }, x.s.pf.acwr === null ? "—" : pill(M.lvlAcwr(x.s.pf.acwr), n1(x.s.pf.acwr, 2))),
-        h("td", { class: "c" }, wfCell(x.s))));
+    const all = filtered(statuses());
+    const wk = D.gps.filter(r => r._d >= ws && r._d <= we);
+    const dates = [...new Set(wk.map(r => r._d))].sort((a, b) => a - b);
+    const sesHead = d => { const t = M.dayType(D, d), dt = M.dayToDate(d);
+      return h("th", { class: "day", title: t.nombre || "" }, h("div", { class: "dt" }, `${M.DAYS[M.weekday(d)]} ${dt.getUTCDate()}/${dt.getUTCMonth() + 1}`),
+        h("div", { class: "ty " + t.color }, t.md ? `${t.md} · ${t.label}` : t.label)); };
+    const val = (v, d = 0) => v === null || v === undefined ? "" : n1(v, d);
+    // ---- tabla por jugador: una columna por sesión + acumulado ----
+    const tb = h("tbody"); let lp = null; const byP = {};
+    all.forEach(({ p }) => { byP[p.name] = Object.fromEntries(D.byPlayer[p.name].gps.filter(r => r._d >= ws && r._d <= we).map(r => [r._d, r])); });
+    const maxTot = Math.max(1, ...all.map(({ p }) => Object.values(byP[p.name]).reduce((t, r) => t + (r.dist || 0), 0)));
+    all.forEach(({ p, s }) => {
+      if (p.pos !== lp) { tb.append(h("tr", { class: "sec" }, h("td", { class: "sticky" }, p.pos), h("td", { colspan: dates.length + 1 }))); lp = p.pos; }
+      const rs = byP[p.name], g = s.gps;
+      tb.append(h("tr", { class: "p" }, h("td", { class: "sticky" }, h("a", { class: "plink", href: "#", onclick: () => goPlayer(p.name) }, p.name)),
+        dates.map(d => { const r = rs[d]; if (!r) return h("td", { class: "wc" }, h("span", { class: "muted small" }, "—"));
+          return h("td", { class: "wc", title: `${r.sesion} · ${val(r.dur)} min · ${val(r.mmin)} m/min` },
+            h("div", { style: "font-weight:700" }, val(r.dist) + " m"),
+            h("span", { class: "z" }, `HSR ${val(r.hsr)} · Acel ${val(r.acc)}`),
+            r.vmax !== null ? h("span", { class: "z" }, `Vmáx ${val(r.vmax, 1)}`) : null); }),
+        h("td", { class: "wc", style: "background:#f3f7f0" }, g.n ? [
+          h("div", { style: "font-weight:800" }, val(g.dist) + " m"),
+          h("div", { class: "bar", style: "margin:3px auto;max-width:90px" }, h("span", { style: `width:${Math.round(100 * (g.dist || 0) / maxTot)}%` })),
+          h("span", { class: "z" }, `HSR ${val(g.hsr)} · Acel ${val(g.acc)}`),
+          h("span", { class: "z" }, `${g.n} ses. · ${val(g.mmin)} m/min${g.vmax !== null ? " · Vmáx " + val(g.vmax, 1) : ""}`)] : h("span", { class: "muted small" }, "—"))));
     });
-    app.append(h("div", { class: "tablewrap", style: "margin-bottom:14px" }, h("table", { class: "t heat" },
-      h("thead", null, h("tr", null, h("th", { class: "sticky" }, "Jugador"), weeks.map(w => h("th", { class: "c" }, M.fmt(w, "short"))), h("th", null, "ACWR"), h("th", null, "Wellness"))), tb)));
-    // GPS de la semana
-    if (D.hasGps) {
-      const sess = [...new Map(D.gps.filter(r => r._d >= state.ws && r._d <= state.ws + 6).map(r => [r._d, r])).values()];
-      const rowsG = all.filter(x => x.s.gps.n);
-      const mxD = Math.max(1, ...rowsG.map(x => x.s.gps.dist || 0));
-      app.append(h("div", { class: "card", style: "margin-bottom:14px" }, h("h3", null, h("span", { class: "dot", style: "background:var(--pf)" }), "GPS de la semana",
-        h("span", { class: "mini", style: "margin-left:auto" }, sess.length ? "Sesiones: " + sess.map(r => `${M.fmt(r._d, "short")} ${r.md}`).join(" · ") : "Sin sesiones registradas")),
-        rowsG.length ? h("div", { style: "overflow-x:auto" }, h("table", { class: "h" },
-          h("thead", null, h("tr", null, ["Jugador", "Sesiones", "Distancia (m)", "", "m/min medio", "HSR (m)", "Acel+decel", "Vmáx semana", "Vmáx temporada"].map(t => h("th", null, t)))),
-          h("tbody", null, rowsG.map(x => { const g = x.s.gps; return h("tr", null, h("td", null, h("a", { class: "plink", href: "#", onclick: () => goPlayer(x.p.name) }, x.p.name)),
-            h("td", { class: "c" }, String(g.n)), h("td", { class: "c" }, n1(g.dist, 0)),
-            h("td", null, h("div", { class: "bar" }, h("span", { style: `width:${Math.round(100 * (g.dist || 0) / mxD)}%` }))),
-            h("td", { class: "c" }, n1(g.mmin, 0)), h("td", { class: "c" }, n1(g.hsr, 0)), h("td", { class: "c" }, n1(g.acc, 0)),
-            h("td", { class: "c" }, n1(g.vmax)), h("td", { class: "c" }, n1(g.vmaxSeason))); })))) : h("p", { class: "empty" }, "Sin datos de GPS esta semana.")));
-    }
-    // gráfico por línea + molestias
-    const c = h("canvas");
-    const mol = D.areas.prep_fisica.filter(r => r._d >= state.ws && r._d <= state.ws + 6 && M.str(r["Molestia"]) === "Sí").reverse();
+    app.append(h("div", { class: "card", style: "margin-bottom:14px;padding:0" },
+      h("div", { style: "padding:12px 16px 0" }, h("h3", null, h("span", { class: "dot", style: "background:var(--pf)" }), "GPS de la semana por jugador")),
+      dates.length ? h("div", { class: "tablewrap", style: "border:0" }, h("table", { class: "t wd" },
+        h("thead", null, h("tr", null, h("th", { class: "sticky" }, "Jugador"), dates.map(sesHead), h("th", { class: "day" }, h("div", { class: "dt", style: "font-weight:800;color:var(--ink)" }, "Acumulado semana")))), tb))
+        : h("p", { class: "empty", style: "padding:0 16px 16px" }, "Sin sesiones de GPS registradas esta semana.")));
+    // ---- delanteros vs tres cuartos ----
+    const lines = ["Delantero", "Tres cuartos"];
+    const lineOf = Object.fromEntries(D.players.map(p => [p.name, p.line]));
+    const mean = (rs, k) => { const v = rs.map(r => r[k]).filter(x => x !== null && x !== undefined); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+    const valid = r => (r.dist || 0) > 500;
+    const metrics = [["Distancia (m)", "dist", 0], ["m/min", "mmin", 0], ["HSR (m)", "hsr", 0], ["Acel+decel", "acc", 0], ["Vmáx (km/h)", "vmax", 1]];
+    const lineRow = (label, rowsOf, extra) => h("tr", null, h("td", { class: "sticky", style: "font-weight:700;white-space:nowrap" }, label, extra || null),
+      lines.flatMap(l => { const rs = rowsOf(l); return [h("td", { class: "c" }, String(rs.n)), ...metrics.map(([, k, d]) => h("td", { class: "c" }, val(rs.mean(k), d)))]; }));
+    const sesRows = dates.map(d => lineRow(`${M.DAYS[M.weekday(d)]} ${M.fmt(d, "short")}`, l => { const rs = wk.filter(r => r._d === d && valid(r) && lineOf[r.player] === l); return { n: rs.length, mean: k => mean(rs, k) }; },
+      h("span", { class: "ty " + M.dayType(D, d).color, style: "margin-left:6px;padding:1px 6px;border-radius:5px;font-size:10px" }, M.dayType(D, d).md || "")));
+    // acumulado semanal medio por jugador de cada línea
+    const weekRow = lineRow("Acumulado semana (media por jugador)", l => {
+      const ps = D.players.filter(p => p.line === l).map(p => wk.filter(r => r.player === p.name && valid(r))).filter(rs => rs.length);
+      const tot = k => ps.map(rs => k === "vmax" ? (rs.some(r => r.vmax !== null) ? Math.max(...rs.filter(r => r.vmax !== null).map(r => r.vmax)) : null)
+        : k === "mmin" ? mean(rs, "mmin") : rs.reduce((t, r) => t + (r[k] || 0), 0)).filter(x => x !== null);
+      return { n: ps.length, mean: k => { const v = tot(k); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; } };
+    });
+    weekRow.style.background = "#f3f7f0";
+    const hdr1 = h("tr", null, h("th", { class: "sticky" }), lines.map(l => h("th", { class: "grp", colspan: metrics.length + 1, style: `background:${l === "Delantero" ? "#0b3c8c" : "#6c9bd2"}` }, l === "Delantero" ? "Delanteros" : "Tres cuartos")));
+    const hdr2 = h("tr", null, h("th", { class: "sticky" }, "Sesión"), lines.flatMap(() => [h("th", null, "Jug."), ...metrics.map(m => h("th", null, m[0]))]));
+    app.append(h("div", { class: "card", style: "margin-bottom:14px" }, h("h3", null, "Delanteros y tres cuartos · media por jugador"),
+      dates.length ? h("div", { style: "overflow-x:auto" }, h("table", { class: "t" }, h("thead", null, hdr1, hdr2), h("tbody", null, sesRows, weekRow)))
+        : h("p", { class: "empty" }, "Sin sesiones esta semana.")));
+    // ---- carga media por jugador y línea (8 semanas) ----
+    const weeks = [...Array(8)].map((_, i) => ws - 7 * (7 - i));
+    const perLine = (l, k) => weeks.map(w => { const vals = D.players.filter(p => p.line === l).map(p => D.byPlayer[p.name].gps.filter(r => r._d >= w && r._d <= w + 6 && valid(r)))
+      .filter(rs => rs.length).map(rs => rs.reduce((t, r) => t + (r[k] || 0), 0)); return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null; });
+    const c1 = h("canvas"), c2 = h("canvas");
     app.append(h("div", { class: "grid two" },
-      h("div", { class: "card" }, h("h3", null, "Carga media por jugador y línea"), h("div", { class: "chartbox" }, c)),
-      h("div", { class: "card" }, h("h3", null, "Molestias referidas esta semana"), mol.length ? h("table", { class: "h" },
-        h("thead", null, h("tr", null, ["Fecha", "Jugador", "Zona", "Intensidad"].map(t => h("th", null, t)))),
-        h("tbody", null, mol.map(r => h("tr", null, h("td", null, M.fmt(r._d, "short")), h("td", null, M.str(r["Jugador"])), h("td", null, M.str(r["Zona molestia"])), h("td", null, M.str(r["Intensidad molestia (0-10)"])))))) : h("p", { class: "empty" }, "Nadie ha referido molestias."))));
-    const byLine = l => weeks.map(w => { const ps = D.players.filter(p => p.line === l).map(p => M.weekLoad(D.byPlayer[p.name].prep_fisica, w)).filter(v => v > 0); return ps.length ? ps.reduce((a, b) => a + b, 0) / ps.length : null; });
-    chart(c, { type: "bar", data: { labels: weeks.map(w => M.fmt(w, "short")), datasets: [
-      { label: "Delanteros", data: byLine("Delantero"), backgroundColor: "#0b3c8c" }, { label: "Tres cuartos", data: byLine("Tres cuartos"), backgroundColor: "#6c9bd2" }] },
-      options: { maintainAspectRatio: false, plugins: { legend: { position: "bottom" } }, scales: { y: { beginAtZero: true, title: { display: true, text: "sRPE medio (UA)" } } } } });
+      h("div", { class: "card" }, h("h3", null, "Distancia semanal media por jugador y línea"), h("div", { class: "chartbox" }, c1)),
+      h("div", { class: "card" }, h("h3", null, "Alta velocidad semanal media por jugador y línea"), h("div", { class: "chartbox" }, c2))));
+    const mk = (c, k, title) => chart(c, { type: "bar", data: { labels: weeks.map(w => M.fmt(w, "short")), datasets: [
+      { label: "Delanteros", data: perLine("Delantero", k), backgroundColor: "#0b3c8c" }, { label: "Tres cuartos", data: perLine("Tres cuartos", k), backgroundColor: "#6c9bd2" }] },
+      options: { maintainAspectRatio: false, plugins: { legend: { position: "bottom" } }, scales: { y: { beginAtZero: true, title: { display: true, text: title } } } } });
+    mk(c1, "dist", "metros"); mk(c2, "hsr", "metros a alta velocidad");
   }
 
   // ===== 4. COMPOSICIÓN =====
