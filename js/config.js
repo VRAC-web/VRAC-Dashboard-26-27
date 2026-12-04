@@ -3,7 +3,7 @@ window.VRAC_CONFIG = {
   // ID de cliente OAuth de Google Cloud (tipo "Aplicación web"). Ejemplo: "1234-abc.apps.googleusercontent.com"
   CLIENT_ID: "",
   // ID del Sheet central: la parte de la URL entre /d/ y /edit
-  SPREADSHEET_ID: "",
+  SPREADSHEET_ID: "1XSi1W9K3DxvjOsu7b6tt8qZbiaYwCEzDfqJTjaJpnvM",
   // Umbrales de los semáforos (los mismos que en el Excel)
   THRESHOLDS: {
     acwr: { low: 0.8, high: 1.3, danger: 1.5 },
