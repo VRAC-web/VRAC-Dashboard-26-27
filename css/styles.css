@@ -254,3 +254,7 @@ table.t th { font-family: var(--disp); font-size: 13px; letter-spacing: .8px; fo
 
 @media (max-width: 700px) { .brand-title { font-size: 34px; } .top, .topbar, main { padding-left: 14px; padding-right: 14px; } .tabs { width: 100%; overflow-x: auto; } }
 .kpi, .kpi.g, .kpi.a, .kpi.r, .kpi.n { border-left: 1px solid var(--line); }
+
+table.wd2 tr.subh th.clk { cursor: pointer; }
+table.wd2 tr.subh th.clk:hover { color: var(--vrac); background: #eef3fb; }
+table.wd2 tr.subh th.clk.on { color: #fff; background: var(--vrac); }

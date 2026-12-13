@@ -296,9 +296,10 @@ window.VRAC_SCHEMA = {
     "Criterios superados",
     "Alta prevista",
     "Readaptador",
-    "Observaciones"
+    "Observaciones",
+    "Prevención"
    ],
-   "range": "Imp_readaptacion!A1:I1001"
+   "range": "Imp_readaptacion!A1:J1001"
   },
   {
    "key": "fisioterapia",

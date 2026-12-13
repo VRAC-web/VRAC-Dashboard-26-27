@@ -256,6 +256,8 @@
     // readaptación
     const re = last(b.readaptacion, r => r._d <= we);
     o.read = re && str(re["Fase"]) !== "Alta" ? { fase: str(re["Fase"]), lesion: str(re["Lesión / región"]), alta: toDay(re["Alta prevista"]) } : null;
+    const pv = last(b.readaptacion, r => r._d <= we && str(r["Prevención"]));
+    o.prev = pv ? { txt: str(pv["Prevención"]), fecha: pv._d } : null;
     // entrenadores
     const en = b.entrenadores.filter(r => inRange(r, ws, we));
     const com = last(en, r => str(r["Comentario"]) || str(r["Foco de mejora"]));

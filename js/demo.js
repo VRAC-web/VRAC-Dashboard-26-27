@@ -80,6 +80,8 @@ window.VRAC_DEMO = function () {
   // readaptación
   [[-17, "2. Readaptación gimnasio", "Fuerza excéntrica e isometrías", "Sin dolor en isometría"], [-10, "3. Readaptación en campo", "Carrera lineal 70-80 % Vmax", "Nordic >80 % del lado sano"], [-3, "4. Vuelta al grupo sin contacto", "Integración parcial en sesión", "Sprint máximo sin dolor"]]
     .forEach(([off, fase, cont, crit]) => areas.readaptacion.push(row("readaptacion", { "Fecha": mon + off, "Jugador": injured, "Lesión / región": "Isquiotibiales", "Fase": fase, "Contenidos": cont, "Criterios superados": crit, "Alta prevista": mon + 14 })));
+  [[sore, "Nórdicos + puente isquios 2x/sem"], [knock, "Estabilidad escapular + rotadores"], [players[2].nm, "Propiocepción tobillo"], [players[5].nm, "Copenhague + nórdicos"]]
+    .forEach(([pl, txt]) => areas.readaptacion.push(row("readaptacion", { "Fecha": mon - 20, "Jugador": pl, "Fase": "Alta", "Prevención": txt })));
   // fisioterapia
   [[0, sore, "Isquiotibiales", "Masaje / descarga", "Molestia"], [1, sore, "Isquiotibiales", "Punción seca", "Molestia"], [3, sore, "Isquiotibiales", "Masaje / descarga", "Molestia"],
    [0, knock, "Hombro", "Terapia manual", "Molestia"], [2, knock, "Hombro", "Vendaje", "Prevención"], [0, players[2].nm, "Columna lumbar", "Terapia manual", "Recuperación post-partido"],

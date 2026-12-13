@@ -3,7 +3,7 @@
   const $ = id => document.getElementById(id);
   const params = new URLSearchParams(location.search);
   const DEMO = params.get("demo") === "1";
-  const state = { D: null, ws: M.monday(M.todayDay()), page: "equipo", player: null, line: "Todos", q: "", token: null, loadedAt: null };
+  const state = { D: null, ws: M.monday(M.todayDay()), page: "equipo", player: null, wPlayer: "", wVar: null, wellDay: null, line: "Todos", q: "", token: null, loadedAt: null };
   const charts = [];
   const AREA_COL = { medicina: "var(--me)", nutricion: "var(--nu)", prep_fisica: "var(--pf)", fisioterapia: "var(--fi)", readaptacion: "var(--re)", entrenadores: "var(--en)" };
 
@@ -145,6 +145,11 @@
     const grp = (t, n, col) => h("th", { class: "grp", colspan: n, style: `background:${col}` }, t);
     // columnas en orden: wellness · carga · fisioterapia · medicina · readaptación · nutrición · entrenadores
     const COLS = [
+      ["ESTADO DEL JUGADOR", AREA_COL.medicina, [
+        ["Estado médico", s => h("td", null, pill(M.lvlMed(s.med.estado), s.med.estado))],
+        ["Adaptación · motivo", s => h("td", null, h("div", { class: "mini" }, [s.med.estado !== "Apto" ? s.med.adapt : "", s.med.estado !== "Apto" ? s.med.motivo : ""].filter(Boolean).join(" · "),
+          s.med.retorno && s.med.estado !== "Apto" ? ` · vuelve ${M.fmt(s.med.retorno, "short")}` : ""))],
+        ["Fisioterapia", s => h("td", null, s.fisio.n ? h("div", { class: "mini" }, `${s.fisio.n} trat. · ${s.fisio.trat.join(", ")}`) : "")]]],
       ["WELLNESS", "#2e75b6", [
         ["Índice (0-100)", s => h("td", { class: "c" }, wfCell(s))],
         ["Molestias", s => h("td", null, s.pf.molestias ? h("span", null, pill("a", String(s.pf.molestias)), " ", h("span", { class: "mini" }, s.pf.zonas.join(", "))) : "")]]],
@@ -156,15 +161,12 @@
         ["Contactos", s => h("td", { class: "num", title: "Impactos IMA del GPS" }, s.gps.n && s.gps.ima !== null ? n1(s.gps.ima, 0) : "")],
         ["Vmáx (km/h)", s => h("td", { class: "num" }, s.gps.vmax !== null ? n1(s.gps.vmax) : "")],
         ["ACWR", s => h("td", { class: "c" }, s.pf.acwr === null ? "—" : pill(M.lvlAcwr(s.pf.acwr), n1(s.pf.acwr, 2)))]]],
-      ["FISIOTERAPIA", AREA_COL.fisioterapia, [
-        ["Tratamientos", s => h("td", null, s.fisio.n ? h("div", { class: "mini" }, `${s.fisio.n} · ${s.fisio.trat.join(", ")}`) : "")]]],
-      ["MEDICINA", AREA_COL.medicina, [
-        ["Estado", s => h("td", null, pill(M.lvlMed(s.med.estado), s.med.estado))],
-        ["Adaptación · motivo", s => h("td", null, h("div", { class: "mini" }, [s.med.estado !== "Apto" ? s.med.adapt : "", s.med.estado !== "Apto" ? s.med.motivo : ""].filter(Boolean).join(" · "),
-          s.med.retorno && s.med.estado !== "Apto" ? ` · vuelve ${M.fmt(s.med.retorno, "short")}` : ""))]]],
-      ["READAPT.", AREA_COL.readaptacion, [
-        ["Fase", s => h("td", null, s.read ? pill("p", "Fase " + (s.read.fase.match(/^\d/) || ["?"])[0]) : "")]]],
-      ["NUTRICIÓN", AREA_COL.nutricion, [
+      ["READAPTACIÓN", AREA_COL.readaptacion, [
+        ["Fase", s => h("td", { title: s.read ? [s.read.lesion, s.read.alta ? "alta prevista " + M.fmt(s.read.alta) : ""].filter(Boolean).join(" · ") : null },
+          s.read ? h("span", null, pill("p", s.read.fase || "En readaptación"), s.read.lesion ? h("div", { class: "mini" }, s.read.lesion) : null) : "")],
+        ["Prevención", s => h("td", null, s.prev ? h("div", { class: "mini", title: "Desde " + M.fmt(s.prev.fecha) }, s.prev.txt) : "")]]],
+      ["COMPOSICIÓN CORPORAL", AREA_COL.nutricion, [
+        ["Fecha medición", s => h("td", { class: "num" }, s.nut.fecha === null || s.nut.fecha === undefined ? "—" : M.fmt(s.nut.fecha, "short"))],
         ["Peso", s => h("td", { class: "num" }, s.nut.peso === null ? "—" : n1(s.nut.peso))],
         ["Δ peso", s => h("td", { class: "num " + (s.nut.delta > 0 ? "delta-up" : s.nut.delta < 0 ? "delta-down" : "") }, s.nut.delta === null ? "" : (s.nut.delta > 0 ? "+" : "") + n1(s.nut.delta))],
         ["% grasa", s => h("td", { class: "c" }, s.nut.grasa === null ? "—" : pill(M.lvlDev(s.nut.devGrasa), n1(s.nut.grasa)))],
@@ -294,6 +296,37 @@
         { label: "Índice wellness", data: days.map(d => byDay[d] ? byDay[d].score : null), borderColor: "#2e75b6", backgroundColor: "#2e75b6", spanGaps: true, pointRadius: 2 },
         { label: "Su media (28 d previos)", data: days.map(() => s.wf && s.wf.base !== null ? s.wf.base : null), borderColor: "#9fb7d9", borderDash: [5, 4], pointRadius: 0, borderWidth: 1.2 }] },
         options: { maintainAspectRatio: false, plugins: { legend: { position: "bottom" } }, scales: { y: { min: 0, max: 100 }, x: { ticks: { maxTicksLimit: 10 } } } } });
+      // ---- radares (pentágono): una variable por vértice, el máximo de la escala en el borde ----
+      if (b.wellness.length) {
+        const we = Math.min(state.ws + 6, M.todayDay());
+        const resp = b.wellness.filter(r => r._d <= we);
+        if (!resp.some(r => r._d === state.wellDay)) state.wellDay = resp.length ? resp[resp.length - 1]._d : null;
+        const lab = W.ITEMS.map(it => `${it.short || it.label.split(" ")[0]} (${it.mejor === "alto" ? W.ESCALA_MAX : 1} = mejor)`);
+        const meanOf = rs => W.ITEMS.map(it => { const v = rs.map(r => r[it.key]).filter(x => x !== null && x !== undefined && x !== "" && !isNaN(x)).map(Number); return v.length ? +(v.reduce((t, x) => t + x, 0) / v.length).toFixed(2) : null; });
+        const dayR = resp.find(r => r._d === state.wellDay);
+        const base = meanOf(b.wellness.filter(r => state.wellDay !== null && r._d < state.wellDay && r._d >= state.wellDay - 28));
+        const thisW = meanOf(b.wellness.filter(r => r._d >= state.ws && r._d <= state.ws + 6)), prevW = meanOf(b.wellness.filter(r => r._d >= state.ws - 7 && r._d < state.ws));
+        const nThis = b.wellness.filter(r => r._d >= state.ws && r._d <= state.ws + 6).length, nPrev = b.wellness.filter(r => r._d >= state.ws - 7 && r._d < state.ws).length;
+        const dsel = h("select", { "aria-label": "Día", style: "font-family:Barlow,sans-serif;font-size:13px;font-weight:500;padding:5px 8px", onchange: e => { state.wellDay = Number(e.target.value); render(); } },
+          resp.slice(-28).reverse().map(r => h("option", { value: r._d, selected: r._d === state.wellDay }, `${M.DAYS[M.weekday(r._d)]} ${M.fmt(r._d)}`)));
+        const r1 = h("canvas"), r2 = h("canvas");
+        app.append(h("div", { class: "grid two", style: "margin-bottom:14px" },
+          h("div", { class: "card" }, h("h3", null, h("span", { class: "dot", style: "background:#2e75b6" }), "Wellness del día", h("span", { style: "margin-left:auto;font-family:inherit" }, dsel)),
+            h("p", { class: "muted small", style: "margin:2px 0 6px" }, `Lo que marcó en cada variable (escala 1-${W.ESCALA_MAX}; el borde es el ${W.ESCALA_MAX}). Discontinua: su media de los 28 días anteriores.`),
+            dayR ? h("div", { class: "chartbox", style: "height:340px" }, r1) : h("p", { class: "empty" }, "Sin respuesta ese día.")),
+          h("div", { class: "card" }, h("h3", null, h("span", { class: "dot", style: "background:#2e75b6" }), "Wellness semanal (acumulado)"),
+            h("p", { class: "muted small", style: "margin:2px 0 6px" }, `Media de cada variable en la semana ${M.fmt(state.ws, "short")}–${M.fmt(state.ws + 6, "short")} (${nThis} respuestas) frente a la semana anterior (${nPrev}).`),
+            nThis || nPrev ? h("div", { class: "chartbox", style: "height:340px" }, r2) : h("p", { class: "empty" }, "Sin respuestas en estas dos semanas."))));
+        const rOpts = { maintainAspectRatio: false, plugins: { legend: { position: "bottom" }, tooltip: { callbacks: { label: c => c.raw === null ? null : `${c.dataset.label}: ${n1(c.raw, 1)}` } } },
+          scales: { r: { min: 0, max: W.ESCALA_MAX, ticks: { stepSize: W.ESCALA_MAX > 5 ? 2 : 1, backdropColor: "transparent", font: { size: 10 } },
+            pointLabels: { font: { size: 12, weight: "600" }, color: "#1b1f27" }, grid: { color: "#e3e6e1" }, angleLines: { color: "#e3e6e1" } } } };
+        if (dayR) chart(r1, { type: "radar", data: { labels: lab, datasets: [
+          { label: M.fmt(dayR._d), data: W.ITEMS.map(it => dayR[it.key] === null || dayR[it.key] === "" ? null : Number(dayR[it.key])), borderColor: "#0b3c8c", backgroundColor: "rgba(11,60,140,.22)", borderWidth: 2.5, pointRadius: 4 },
+          { label: "Media 28 días previos", data: base, borderColor: "#9a6b3f", backgroundColor: "rgba(0,0,0,0)", borderDash: [5, 4], borderWidth: 1.5, pointRadius: 2 }] }, options: rOpts });
+        if (nThis || nPrev) chart(r2, { type: "radar", data: { labels: lab, datasets: [
+          { label: "Esta semana", data: thisW, borderColor: "#0b3c8c", backgroundColor: "rgba(11,60,140,.22)", borderWidth: 2.5, pointRadius: 4 },
+          { label: "Semana anterior", data: prevW, borderColor: "#e08a2c", backgroundColor: "rgba(224,138,44,.12)", borderWidth: 1.8, pointRadius: 3 }] }, options: rOpts });
+      }
     }
     // GPS
     if (D.hasGps) {
@@ -343,8 +376,13 @@
       h("span", null, "· Variables: lo que marcó el jugador ", h("span", { class: "wv ig", style: "padding:1px 6px;border-radius:4px" }, "bien"), " ", h("span", { class: "wv ia", style: "padding:1px 6px;border-radius:4px" }, "regular"), " ", h("span", { class: "wv ir", style: "padding:1px 6px;border-radius:4px" }, "mal"),
       " · Score 0-100 frente a su media de 28 días ", pill("g", "bien"), " ", pill("a", "↓"), " ", pill("r", "↓↓"))));
     if (!D.hasWellness) { app.append(h("p", { class: "empty" }, "No hay datos del formulario de wellness (pestaña Imp_wellness del Sheet central).")); return; }
-    app.append(toolbar());
-    const list = filtered(statuses());
+    // selector individual de jugador
+    const psel = h("select", { "aria-label": "Jugador", onchange: e => { state.wPlayer = e.target.value; render(); } }, h("option", { value: "" }, "Todos los jugadores"));
+    { let og = null, lp = null; D.players.forEach(x => { if (x.pos !== lp) { og = h("optgroup", { label: x.pos || "Sin posición" }); psel.append(og); lp = x.pos; }
+      og.append(h("option", { value: x.name, selected: x.name === state.wPlayer }, x.name)); }); }
+    const tbar = toolbar(); tbar.append(h("label", { class: "week", style: "margin-left:auto" }, "Jugador", psel)); app.append(tbar);
+    let list = filtered(statuses());
+    if (state.wPlayer) list = statuses().filter(x => x.p.name === state.wPlayer);
     const types = days.map(d => M.dayType(D, d));
     // cada día = una columna con subcolumnas: una por variable del formulario + score total
     const SUBS = [...W.ITEMS.map(it => ({ key: it.key, short: it.short || it.label.split(" ")[0], label: it.label, mejor: it.mejor })),
@@ -362,7 +400,34 @@
         h("div", { class: "ty " + t.color }, t.md && t.n ? `${t.md} · ${t.label}` : t.label,
           t.n ? h("div", { class: "sm" }, `${n1(t.dist / 1000, 1)} km · HSR ${n1(t.hsr, 0)} m`) : null)); }));
     const headSub = h("tr", { class: "subh" }, days.flatMap(() => SUBS.map((sb, i) =>
-      h("th", { class: "sub" + (sb.key === "score" ? " sc" : ""), style: i === 0 ? sep : null, title: sb.label + (sb.mejor ? ` (mejor ${sb.mejor === "alto" ? W.ESCALA_MAX : 1})` : "") }, sb.short))));
+      h("th", { class: "sub clk" + (sb.key === "score" ? " sc" : "") + (state.wVar === sb.key ? " on" : ""), style: i === 0 ? sep : null,
+        title: sb.label + (sb.mejor ? ` (mejor ${sb.mejor === "alto" ? W.ESCALA_MAX : 1})` : "") + " · clic para ver la gráfica",
+        onclick: () => { state.wVar = state.wVar === sb.key ? null : sb.key; render(); } }, sb.short))));
+    // gráfica de la variable elegida: día a día + acumulado (media móvil 7 días)
+    if (state.wVar) {
+      const sb = SUBS.find(x => x.key === state.wVar) || SUBS[SUBS.length - 1];
+      const ND = 42, cdays = [...Array(ND)].map((_, i) => end - (ND - 1) + i);
+      const names = state.wPlayer ? [state.wPlayer] : list.map(x => x.p.name);
+      const val = (rs, k) => { const v = rs.map(r => r[k]).filter(x => x !== null && x !== undefined && x !== "" && !isNaN(x)).map(Number); return v.length ? v.reduce((t, x) => t + x, 0) / v.length : null; };
+      const daily = cdays.map(d => { const rs = state.wPlayer ? D.byPlayer[state.wPlayer].wellness.filter(r => r._d === d) : D.wellness.filter(r => r._d === d && names.some(n => D.byPlayer[n].wellness.includes(r))); return val(rs, sb.key); });
+      const roll = cdays.map((d, i) => { const w = []; for (let j = 0; j < 7; j++) { const dd = d - j;
+          const rs = state.wPlayer ? D.byPlayer[state.wPlayer].wellness.filter(r => r._d === dd) : D.wellness.filter(r => r._d === dd && names.some(n => D.byPlayer[n].wellness.includes(r)));
+          const v = val(rs, sb.key); if (v !== null) w.push(v); }
+        return w.length ? w.reduce((t, x) => t + x, 0) / w.length : null; });
+      const isScore = sb.key === "score", cv = h("canvas");
+      const who = state.wPlayer || (state.line === "Todos" ? "media del equipo" : "media " + (state.line === "Delantero" ? "delanteros" : "tres cuartos"));
+      app.append(h("div", { class: "card", style: "margin-bottom:14px" },
+        h("h3", null, `${sb.label} · ${who}`, h("button", { class: "chip", type: "button", style: "margin-left:auto;padding:4px 10px", onclick: () => { state.wVar = null; render(); } }, "Cerrar ✕")),
+        h("p", { class: "muted small", style: "margin:2px 0 8px" }, `Últimos ${ND} días. Puntos: valor de cada día. Línea gruesa: acumulado (media de los últimos 7 días).` +
+          (isScore ? " Score 0-100 (100 = mejor)." : ` Escala 1-${W.ESCALA_MAX}; ${sb.mejor === "alto" ? W.ESCALA_MAX : 1} = mejor.`)),
+        h("div", { class: "chartbox", style: "height:300px" }, cv)));
+      chart(cv, { type: "line", data: { labels: cdays.map(d => `${M.DAYS[M.weekday(d)]} ${M.fmt(d, "short")}`), datasets: [
+        { label: "Día a día", data: daily, borderColor: "#7fa7d9", backgroundColor: "#7fa7d9", borderWidth: 1.2, pointRadius: 3.5, spanGaps: true, tension: 0 },
+        { label: "Acumulado (media 7 días)", data: roll, borderColor: "#0b3c8c", backgroundColor: "#0b3c8c", borderWidth: 3, pointRadius: 0, spanGaps: true, tension: 0.3 }] },
+        options: { maintainAspectRatio: false, interaction: { mode: "index", intersect: false }, plugins: { legend: { position: "bottom" },
+          tooltip: { callbacks: { label: c => c.raw === null ? null : `${c.dataset.label}: ${n1(c.raw, isScore ? 0 : 1)}` } } },
+          scales: { y: isScore ? { min: 0, max: 100 } : { min: 1, max: W.ESCALA_MAX, ticks: { stepSize: 1 }, reverse: false }, x: { ticks: { maxTicksLimit: 14 } } } } });
+    }
     const byDay = name => Object.fromEntries(D.byPlayer[name].wellness.map(r => [r._d, r]));
     // fila resumen del equipo: media de cada variable y del score
     const mean = (rs, k) => { const v = rs.map(r => r[k]).filter(x => x !== null && x !== undefined && x !== "" && !isNaN(x));
