@@ -263,3 +263,19 @@ table.wd2 tr.subh th.clk.on { color: #fff; background: var(--vrac); }
 .radarpop { position: absolute; z-index: 50; background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 28px rgba(20,30,40,.18); padding: 10px 12px; width: 344px; pointer-events: none; }
 .radarpop .rp-h { margin-bottom: 4px; font-size: 13px; }
 .wfhover { white-space: nowrap; } .wfhover .mini { white-space: nowrap; }
+
+/* bloques de la ficha del jugador */
+.blk { border-radius: 18px; padding: 14px 16px 16px; margin: 0 0 18px; border: 1px solid rgba(0,0,0,.04); }
+.blk-h { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin: 2px 4px 12px; }
+.blk-h h2 { font-family: var(--disp); font-weight: 700; font-size: 23px; margin: 0; color: var(--vrac); letter-spacing: .2px; }
+.blk-body { display: flex; flex-direction: column; gap: 14px; }
+.blk-body .grid.two { gap: 14px; }
+.blk .card { box-shadow: none; border-color: rgba(0,0,0,.06); }
+.b-info { background: #f1f5fb; }
+.b-carga { background: #f2f8f1; }
+.b-med { background: #fbf2f2; }
+.b-read { background: #f6f1fa; }
+.b-comp { background: #fcf5ee; }
+.card.sub .lab { font-size: 12px; text-transform: uppercase; letter-spacing: 1.3px; color: #8a8f87; font-weight: 600; margin-bottom: 8px; }
+.card.sub .big .pill { font-size: 20px; padding: 6px 16px; font-family: var(--disp); font-weight: 700; }
+.card.sub .big2 { font-size: 17px; font-weight: 600; line-height: 1.3; }

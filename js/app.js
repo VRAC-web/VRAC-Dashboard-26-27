@@ -245,16 +245,21 @@
     app.append(h("div", { class: "toolbar" }, h("strong", null, "Jugador"), sel));
     if (!p) { app.append(h("p", { class: "empty" }, "No hay jugadores en la Plantilla.")); return; }
     const s = M.status(D, p, state.ws), b = D.byPlayer[p.name];
-    app.append(h("div", { class: "card", style: "margin-bottom:14px" }, h("div", { class: "phead" },
+    const root = app;
+    // bloques: cuadro de color suave con subcuadros dentro
+    const block = (cls, title, sub) => { const body = h("div", { class: "blk-body" });
+      root.append(h("section", { class: "blk " + cls }, h("div", { class: "blk-h" }, h("h2", null, title), sub ? h("span", { class: "muted small" }, sub) : null), body)); return body; };
+    app.append(h("div", { class: "card", }, h("div", { class: "phead" },
       avatar(p, 64),
       h("div", { style: "flex:1;min-width:200px" }, h("div", { class: "pname" }, p.name),
         h("div", { class: "pmeta" }, [p.pos, p.line, age(p.birth) !== null ? age(p.birth) + " años" : "", p.height ? n1(p.height, 0) + " cm" : ""].filter(Boolean).join(" · "))),
-      h("div", null, pill(M.lvlMed(s.med.estado), s.med.estado), s.med.estado !== "Apto" && s.med.adapt ? h("div", { class: "mini", style: "margin-top:4px" }, [s.med.adapt, s.med.motivo].filter(Boolean).join(" · ")) : null,
+      h("div", null, pill(M.lvlMed(s.med.estado), s.med.estado === "Apto modificado" ? "Modificado" : s.med.estado), s.med.estado !== "Apto" && s.med.adapt && s.med.adapt !== "Sin restricciones" ? h("div", { class: "mini", style: "margin-top:4px" }, s.med.adapt) : null,
         s.read ? h("div", { style: "margin-top:4px" }, pill("p", "Readaptación: " + s.read.fase)) : null))));
     const st = (lab, val, lvl, obj) => h("div", { class: "stat " + (lvl && lvl !== "n" ? lvl : "") }, h("div", { class: "lab" }, lab), h("div", { class: "val" }, val), obj ? h("div", { class: "obj" }, obj) : null);
     const n = s.nut, f = s.pf;
     const mol4 = b.prep_fisica.filter(r => r._d >= state.ws - 21 && r._d <= state.ws + 6 && M.str(r["Molestia"]) === "Sí").length;
-    app.append(h("div", { class: "card", style: "margin-bottom:14px" }, h("h3", null, weekTitle()), h("div", { class: "stat-grid" },
+    app = block("b-info", "Información semanal", weekTitle());
+    app.append(h("div", { class: "card" }, h("div", { class: "stat-grid" },
       st("Peso (kg)", n1(n.peso), null, n.delta === null ? "" : `Δ ${(n.delta > 0 ? "+" : "") + n1(n.delta)} kg vs previa`),
       st("% grasa", n1(n.grasa), M.lvlDev(n.devGrasa), "Objetivo " + (objTxt(p.obj.fatMin, p.obj.fatMax, 0) || "—")),
       st("IMO", n1(n.imo, 2), M.lvlDev(n.devImo), "Objetivo " + (objTxt(p.obj.imoMin, p.obj.imoMax) || "—")),
@@ -273,10 +278,12 @@
     // gráficos
     const anth = b.nutricion.filter(r => M.num(r["% grasa"]) !== null || M.num(r["Masa muscular (kg)"]) !== null);
     const c1 = h("canvas"), c2 = h("canvas"), c3 = h("canvas");
-    app.append(h("div", { class: "grid two", style: "margin-bottom:14px" },
-      h("div", { class: "card" }, h("h3", null, h("span", { class: "dot", style: "background:var(--nu)" }), "Peso y masa muscular"), anth.length ? h("div", { class: "chartbox" }, c1) : h("p", { class: "empty" }, "Sin mediciones.")),
-      h("div", { class: "card" }, h("h3", null, h("span", { class: "dot", style: "background:var(--nu)" }), "% grasa e IMO frente al objetivo"), anth.length ? h("div", { class: "chartbox" }, c2) : h("p", { class: "empty" }, "Sin mediciones.")),
-      h("div", { class: "card" }, h("h3", null, h("span", { class: "dot", style: "background:var(--pf)" }), "Carga semanal y wellness · 8 semanas"), h("div", { class: "chartbox" }, c3))));
+    const compCards = h("div", { class: "grid two" },
+      h("div", { class: "card" }, h("h3", null, "Peso y masa muscular"), anth.length ? h("div", { class: "chartbox" }, c1) : h("p", { class: "empty" }, "Sin mediciones.")),
+      h("div", { class: "card" }, h("h3", null, "% grasa e IMO frente al objetivo"), anth.length ? h("div", { class: "chartbox" }, c2) : h("p", { class: "empty" }, "Sin mediciones.")));
+    app = block("b-carga", "Carga de entrenamiento y wellness", "GPS, carga interna, respuestas del formulario y entrenadores");
+    const cargaTop = h("div", { class: "grid two" }, h("div", { class: "card" }, h("h3", null, "Carga semanal (sRPE) y wellness · 8 semanas"), h("div", { class: "chartbox" }, c3)));
+    app.append(cargaTop);
     if (anth.length) {
       const lab = anth.map(r => M.fmt(r._d, "short"));
       chart(c1, { type: "line", data: { labels: lab, datasets: [
@@ -308,10 +315,10 @@
       const byDay = Object.fromEntries(b.wellness.map(r => [r._d, r]));
       const cw = h("canvas");
       const lastR = b.wellness.filter(r => r._d <= state.ws + 6).slice(-7).reverse();
-      app.append(h("div", { class: "grid two", style: "margin-bottom:14px" },
-        h("div", { class: "card" }, h("h3", null, h("span", { class: "dot", style: "background:#2e75b6" }), "Wellness diario · 8 semanas (formulario)"),
+      app.append(h("div", { class: "grid two", },
+        h("div", { class: "card" }, h("h3", null, "Wellness diario · 8 semanas (formulario)"),
           b.wellness.length ? h("div", { class: "chartbox" }, cw) : h("p", { class: "empty" }, "Sin respuestas en el formulario.")),
-        h("div", { class: "card" }, h("h3", null, h("span", { class: "dot", style: "background:#2e75b6" }), "Últimas respuestas"),
+        h("div", { class: "card" }, h("h3", null, "Últimas respuestas"),
           lastR.length ? h("div", { style: "overflow-x:auto" }, h("table", { class: "h" },
             h("thead", null, h("tr", null, ["Fecha", "Disp.", "Índice", ...W.ITEMS.map(it => it.label), "Horas", "Zona", "Comentario"].map(t => h("th", null, t)))),
             h("tbody", null, lastR.map(r => h("tr", null, h("td", null, M.fmt(r._d, "short")),
@@ -338,11 +345,11 @@
         const dsel = h("select", { "aria-label": "Día", style: "font-family:Barlow,sans-serif;font-size:13px;font-weight:500;padding:5px 8px", onchange: e => { state.wellDay = Number(e.target.value); render(); } },
           resp.slice(-28).reverse().map(r => h("option", { value: r._d, selected: r._d === state.wellDay }, `${M.DAYS[M.weekday(r._d)]} ${M.fmt(r._d)}`)));
         const r1 = h("canvas"), r2 = h("canvas");
-        app.append(h("div", { class: "grid two", style: "margin-bottom:14px" },
-          h("div", { class: "card" }, h("h3", null, h("span", { class: "dot", style: "background:#2e75b6" }), "Wellness del día", h("span", { style: "margin-left:auto;font-family:inherit" }, dsel)),
+        app.append(h("div", { class: "grid two", },
+          h("div", { class: "card" }, h("h3", null, "Wellness del día", h("span", { style: "margin-left:auto;font-family:inherit" }, dsel)),
             h("p", { class: "muted small", style: "margin:2px 0 6px" }, `Lo que marcó en cada variable (escala 1-${W.ESCALA_MAX}; el borde es el ${W.ESCALA_MAX}). Discontinua: su media de los 28 días anteriores.`),
             dayR ? h("div", { class: "chartbox", style: "height:340px" }, r1) : h("p", { class: "empty" }, "Sin respuesta ese día.")),
-          h("div", { class: "card" }, h("h3", null, h("span", { class: "dot", style: "background:#2e75b6" }), "Wellness semanal (acumulado)"),
+          h("div", { class: "card" }, h("h3", null, "Wellness semanal (acumulado)"),
             h("p", { class: "muted small", style: "margin:2px 0 6px" }, `Media de cada variable en la semana ${M.fmt(state.ws, "short")}–${M.fmt(state.ws + 6, "short")} (${nThis} respuestas) frente a la semana anterior (${nPrev}).`),
             nThis || nPrev ? h("div", { class: "chartbox", style: "height:340px" }, r2) : h("p", { class: "empty" }, "Sin respuestas en estas dos semanas."))));
         const rOpts = { maintainAspectRatio: false, plugins: { legend: { position: "bottom" }, tooltip: { callbacks: { label: c => c.raw === null ? null : `${c.dataset.label}: ${n1(c.raw, 1)}` } } },
@@ -362,10 +369,10 @@
       const wks = [...Array(8)].map((_, i) => state.ws - 7 * (7 - i));
       const wsum = (w, k) => gp.filter(r => r._d >= w && r._d <= w + 6).reduce((t, r) => t + (r[k] || 0), 0);
       const lastS = gp.filter(r => r._d <= state.ws + 6).slice(-8).reverse();
-      app.append(h("div", { class: "grid two", style: "margin-bottom:14px" },
-        h("div", { class: "card" }, h("h3", null, h("span", { class: "dot", style: "background:var(--pf)" }), "GPS · distancia y alta velocidad por semana"),
+      app.append(h("div", { class: "grid two", },
+        h("div", { class: "card" }, h("h3", null, "GPS · distancia y alta velocidad por semana"),
           gp.length ? h("div", { class: "chartbox" }, cg) : h("p", { class: "empty" }, "Sin sesiones de GPS.")),
-        h("div", { class: "card" }, h("h3", null, h("span", { class: "dot", style: "background:var(--pf)" }), "Últimas sesiones GPS",
+        h("div", { class: "card" }, h("h3", null, "Últimas sesiones GPS",
           s.gps.vmaxSeason !== null ? h("span", { class: "mini", style: "margin-left:auto" }, `Vmáx temporada ${n1(s.gps.vmaxSeason)} km/h`) : null),
           lastS.length ? h("div", { style: "overflow-x:auto" }, h("table", { class: "h" },
             h("thead", null, h("tr", null, ["Fecha", "Sesión", "MD", "Min", "Dist. (m)", "m/min", "HSR (m)", "Acel+dec", "Vmáx", "PL"].map(t => h("th", null, t)))),
@@ -378,17 +385,42 @@
         options: { maintainAspectRatio: false, plugins: { legend: { position: "bottom" } }, scales: { y: { beginAtZero: true, title: { display: true, text: "Distancia (m)" } },
           y1: { position: "right", beginAtZero: true, grid: { drawOnChartArea: false }, title: { display: true, text: "HSR (m)" } } } } });
     }
-    // historiales
-    const hist = (title, col, rows, cols) => h("div", { class: "card" }, h("h3", null, h("span", { class: "dot", style: "background:" + col }), title),
-      rows.length ? h("table", { class: "h" }, h("thead", null, h("tr", null, cols.map(c => h("th", null, c[0])))),
-        h("tbody", null, rows.map(r => h("tr", null, cols.map(c => h("td", null, c[1](r))))))) : h("p", { class: "empty" }, "Sin registros."));
+    // historial de entrenadores dentro del bloque de carga
+    const hist = (title, rows, cols) => h("div", { class: "card" }, h("h3", null, title),
+      rows.length ? h("div", { style: "overflow-x:auto" }, h("table", { class: "h" }, h("thead", null, h("tr", null, cols.map(c => h("th", null, c[0])))),
+        h("tbody", null, rows.map(r => h("tr", null, cols.map(c => h("td", null, c[1](r)))))))) : h("p", { class: "empty" }, "Sin registros."));
     const lastN = (arr, k) => arr.slice(-k).reverse();
     const dt = r => M.fmt(r._d, "short");
+    cargaTop.append(hist("Entrenadores · últimas sesiones", lastN(b.entrenadores, 6), [["Fecha", dt], ["Tipo", r => M.str(r["Tipo"])], ["Min", r => M.str(r["Minutos"])], ["Rend.", r => M.str(r["Rendimiento (1-5)"])], ["Comentario", r => M.str(r["Comentario"]) || M.str(r["Foco de mejora"])]]));
+
+    // ---- bloque medicina y fisioterapia: solo estado y modificación ----
+    app = block("b-med", "Medicina y fisioterapia", s.med.fecha ? "Último registro médico: " + M.fmt(s.med.fecha) : "Sin registros médicos");
+    const est = s.med.estado === "Apto modificado" ? "Modificado" : s.med.estado;
+    const mod = s.med.estado !== "Apto" && s.med.adapt && s.med.adapt !== "Sin restricciones";
     app.append(h("div", { class: "grid two" },
-      hist("Medicina", AREA_COL.medicina, lastN(b.medicina, 6), [["Fecha", dt], ["Estado", r => pill(M.lvlMed(M.str(r["Estado"])), M.str(r["Estado"]))], ["Adaptación", r => M.str(r["Adaptación"])], ["Motivo", r => M.str(r["Motivo"])], ["Retorno", r => M.fmt(M.toDay(r["Retorno previsto"]), "short")]]),
-      hist("Fisioterapia", AREA_COL.fisioterapia, lastN(b.fisioterapia, 6), [["Fecha", dt], ["Región", r => M.str(r["Región"])], ["Tratamiento", r => M.str(r["Tratamiento"])], ["EVA", r => `${M.str(r["EVA pre (0-10)"])} → ${M.str(r["EVA post (0-10)"])}`]]),
-      hist("Readaptación", AREA_COL.readaptacion, lastN(b.readaptacion, 5), [["Fecha", dt], ["Fase", r => M.str(r["Fase"])], ["Criterios superados", r => M.str(r["Criterios superados"])], ["Alta prevista", r => M.fmt(M.toDay(r["Alta prevista"]), "short")]]),
-      hist("Entrenadores", AREA_COL.entrenadores, lastN(b.entrenadores, 6), [["Fecha", dt], ["Tipo", r => M.str(r["Tipo"])], ["Min", r => M.str(r["Minutos"])], ["Rend.", r => M.str(r["Rendimiento (1-5)"])], ["Comentario", r => M.str(r["Comentario"]) || M.str(r["Foco de mejora"])]])));
+      h("div", { class: "card sub" }, h("div", { class: "lab" }, "Estado del jugador"), h("div", { class: "big" }, pill(M.lvlMed(s.med.estado), est))),
+      h("div", { class: "card sub" }, h("div", { class: "lab" }, "Modificación que necesita"),
+        h("div", { class: "big2" }, mod ? s.med.adapt : "Ninguna"),
+        mod && s.med.retorno ? h("div", { class: "muted small" }, "Retorno previsto: " + M.fmt(s.med.retorno)) : null)));
+
+    // ---- bloque prevención y readaptación ----
+    app = block("b-read", "Prevención y readaptación");
+    const re = b.readaptacion.filter(r => r._d <= state.ws + 6 && (M.str(r["Fase"]) || M.str(r["Lesión / región"])));
+    const reLast = re.length ? re[re.length - 1] : null;
+    app.append(h("div", { class: "grid two" },
+      h("div", { class: "card sub" }, h("div", { class: "lab" }, "Readaptación"),
+        s.read ? h("div", null, h("div", { class: "big2" }, pill("p", s.read.fase || "En readaptación")),
+          s.read.lesion ? h("div", { class: "small", style: "margin-top:6px" }, "Lesión: " + s.read.lesion) : null,
+          reLast && M.str(reLast["Criterios superados"]) ? h("div", { class: "small" }, "Criterios superados: " + M.str(reLast["Criterios superados"])) : null,
+          s.read.alta ? h("div", { class: "muted small" }, "Alta prevista: " + M.fmt(s.read.alta)) : null)
+          : h("div", { class: "big2" }, "No está en readaptación")),
+      h("div", { class: "card sub" }, h("div", { class: "lab" }, "Prevención"),
+        s.prev ? h("div", null, h("div", { class: "big2" }, s.prev.txt), h("div", { class: "muted small" }, "Anotado el " + M.fmt(s.prev.fecha))) : h("div", { class: "big2 muted" }, "Sin trabajo preventivo anotado"))));
+    if (re.length) app.append(hist("Historial de readaptación", lastN(re, 6), [["Fecha", dt], ["Lesión", r => M.str(r["Lesión / región"])], ["Fase", r => M.str(r["Fase"])], ["Contenidos", r => M.str(r["Contenidos"])], ["Criterios superados", r => M.str(r["Criterios superados"])], ["Alta prevista", r => M.fmt(M.toDay(r["Alta prevista"]), "short")]]));
+
+    // ---- bloque composición corporal ----
+    app = block("b-comp", "Composición corporal", n.fecha ? "Última medición: " + M.fmt(n.fecha) : "");
+    app.append(compCards);
   }
 
   // ===== WELLNESS DIARIO =====
