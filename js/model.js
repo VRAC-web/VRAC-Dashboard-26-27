@@ -311,8 +311,9 @@
     const matches = agenda.filter(e => e.isMatch).map(e => e.day);
     const next = matches.find(x => x >= d), prev = [...matches].reverse().find(x => x <= d);
     if (next === d) return "MD";
-    if (prev !== undefined && d - prev <= 2) return "MD+" + (d - prev);
+    if (prev !== undefined && d - prev === 1) return "MD+1";
     if (next !== undefined && next - d <= 6) return "MD-" + (next - d);
+    if (prev !== undefined && d - prev <= 2) return "MD+" + (d - prev);
     return "";
   }
 

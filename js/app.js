@@ -738,10 +738,17 @@
     app.append(h("h2", { class: "page-title" }, "Calendario competitivo y de staff"),
       h("p", { class: "page-sub" }, "Lunes a domingo. MD = día de partido; MD-n, días que faltan; MD+n, días desde el último. Los eventos se añaden en la pestaña Agenda del Sheet central."));
     app.append(h("div", { class: "legend" }, h("span", null, pill("n", "MD-n / MD+n"), " microciclo"), h("span", null, h("span", { class: "pill", style: "background:var(--vrac);color:#fff" }, "Partido")),
-      h("span", null, h("span", { class: "pill", style: "background:#fff6dc;color:#6b4e00" }, "Staff / intervención")), h("span", null, pill("g", "Sin partido"), " semana libre de competición")));
+      h("span", null, h("span", { class: "pill", style: "background:#fff6dc;color:#6b4e00" }, "Staff / intervención")), h("span", null, pill("g", "Sin partido"), " semana libre de competición")),
+      h("div", { class: "legend", style: "margin-top:-4px" }, h("strong", { class: "small" }, "Semana tipo:"),
+        h("span", null, h("span", { class: "ty g" }, "Regenerativo"), " lunes"), h("span", null, h("span", { class: "ty y" }, "Amarillo"), " volumen, HSR bajo"),
+        h("span", null, h("span", { class: "ty r" }, "Rojo"), " contacto + HSR alto / partido"), h("span", null, h("span", { class: "ty o" }, "Naranja"), " potencia + velocidad"),
+        h("span", null, h("span", { class: "ty n" }, "Descanso")), h("span", { class: "muted small" }, "Pasa el ratón por un día para ver el detalle de la sesión.")));
     const start = M.dayToDate(state.ws + 6); let y = start.getUTCFullYear(), m = start.getUTCMonth();
     const lastEv = ag.length ? M.dayToDate(ag[ag.length - 1].day) : start; const endKey = lastEv.getUTCFullYear() * 12 + lastEv.getUTCMonth();
     const dayOf = (yy, mm, dd) => M.toDay(`${dd}/${mm + 1}/${yy}`);
+    // semana tipo: según los días que faltan para el próximo partido del calendario
+    const mdays = ag.filter(e => e.isMatch).map(e => e.day);
+    const plan = d => { const nx = mdays.find(x => x >= d); if (nx === undefined) return null; const k = nx - d; return (C.SEMANA_TIPO || {})[k] || null; };
     let guard = 0;
     while (y * 12 + m <= endKey && guard++ < 14) {
       const first = dayOf(y, m, 1), lastD = dayOf(m === 11 ? y + 1 : y, (m + 1) % 12, 1) - 1;
@@ -756,6 +763,7 @@
           const md = M.mdCode(ag, d), evs = ag.filter(e => e.day === d), out = d < first || d > lastD;
           grid.append(h("div", { class: "day" + (out ? " out" : "") + (md === "MD" ? " match" : "") + (d === today ? " today" : "") },
             h("div", { class: "dn" }, h("span", null, String(M.dayToDate(d).getUTCDate())), h("span", { class: "md" }, md)),
+            plan(d) ? h("div", { class: "plan ty " + plan(d).color, title: plan(d).detalle }, plan(d).nombre) : null,
             evs.map(e => h("div", { class: "ev" + (e.isMatch ? " m" : ""), title: [e.desc, e.place].filter(Boolean).join(" · ") }, e.desc))));
         }
         const nMatch = ag.filter(e => e.isMatch && e.day >= w && e.day <= w + 6).length;
