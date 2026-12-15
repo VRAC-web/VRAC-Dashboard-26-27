@@ -100,6 +100,12 @@
       day: toDay(r["Fecha"]), hour: r["Hora"], type: str(r["Tipo"]), desc: str(r["Descripción"]), area: str(r["Área"]), place: str(r["Lugar"]),
       isMatch: str(r["Tipo"]).toLowerCase().startsWith("partido")
     })).sort((a, b) => a.day - b.day);
+    // ---- rivales y escudos: se localizan en la descripción del partido, en el orden en que aparecen ----
+    const rivals = (raw.rivales || []).slice(1).filter(r => r && str(r[0])).map(r => ({ name: str(r[0]),
+      keys: (str(r[1]) || str(r[0])).split(";").map(x => x.trim().toLowerCase()).filter(Boolean), crest: fotoUrl(r[2]) || (/^assets\//.test(str(r[2])) ? str(r[2]) : "") }));
+    agenda.forEach(e => { if (!e.isMatch) return; const low = e.desc.toLowerCase();
+      e.teams = rivals.map(t => ({ t, i: Math.min(...t.keys.map(k => { const j = low.indexOf(k); return j < 0 ? Infinity : j; })) }))
+        .filter(x => x.i !== Infinity).sort((a, b) => a.i - b.i).map(x => x.t); });
     // ---- formulario de wellness ----
     const W = window.VRAC_CONFIG.WELLNESS;
     const alias = {};
@@ -160,7 +166,7 @@
     wl.forEach(o => { if (byPlayer[o.player]) byPlayer[o.player].wellness.push(o); });
     gps.forEach(o => { if (byPlayer[o.player]) byPlayer[o.player].gps.push(o); });
     S.areas.forEach(a => areas[a.key].forEach(r => { const n = str(r["Jugador"]); if (byPlayer[n]) byPlayer[n][a.key].push(r); }));
-    return { players, areas, agenda, byPlayer, warnings, wellness: wl, hasWellness: wl.length > 0, gps, hasGps: gps.length > 0, sesiones };
+    return { players, areas, agenda, rivals, byPlayer, warnings, wellness: wl, hasWellness: wl.length > 0, gps, hasGps: gps.length > 0, sesiones };
   }
 
   // ---- semáforos ----

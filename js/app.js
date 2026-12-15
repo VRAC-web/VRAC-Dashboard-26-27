@@ -32,7 +32,7 @@
   Chart.defaults.locale = "es-ES"; Chart.defaults.font.family = "Barlow, 'Segoe UI', Roboto, Arial, sans-serif"; Chart.defaults.font.size = 11; Chart.defaults.color = "#5f6673";
 
   // ---------- carga de datos ----------
-  const WRANGES = ["Imp_wellness!A1:O4000", "Alias_wellness!A1:C120", "Imp_gps!A1:U6001", "Imp_antropometria!A1:BI450", "Imp_gps_sesiones!A1:E400"];
+  const WRANGES = ["Imp_wellness!A1:O4000", "Alias_wellness!A1:C120", "Imp_gps!A1:U6001", "Imp_antropometria!A1:BI450", "Imp_gps_sesiones!A1:E400", "Rivales!A1:C40"];
   function ranges(withW) { return ["Plantilla!A1:M61", "Agenda!A1:G500", ...S.areas.map(a => a.range), ...(withW ? WRANGES : [])]; }
 
   async function loadGoogle() {
@@ -48,7 +48,7 @@
     const js = await res.json(); const vr = js.valueRanges.map(v => v.values || []);
     const raw = { plantilla: vr[0], agenda: vr[1], areas: {} };
     S.areas.forEach((a, i) => raw.areas[a.key] = vr[2 + i]);
-    if (withW) { raw.wellness = vr[2 + S.areas.length]; raw.alias = vr[3 + S.areas.length]; raw.gps = vr[4 + S.areas.length]; raw.antro = vr[5 + S.areas.length]; raw.sesiones = vr[6 + S.areas.length]; }
+    if (withW) { raw.wellness = vr[2 + S.areas.length]; raw.alias = vr[3 + S.areas.length]; raw.gps = vr[4 + S.areas.length]; raw.antro = vr[5 + S.areas.length]; raw.sesiones = vr[6 + S.areas.length]; raw.rivales = vr[7 + S.areas.length]; }
     return raw;
   }
 
@@ -139,7 +139,8 @@
       state.D.hasWellness ? kpi("r", "Wellness en rojo", all.filter(x => M.lvlWf(x.s.wf) === "r").length,
         `${all.filter(x => x.s.wf && x.s.wf.noDisp.length).length} se declaran no disponibles`) : null,
       h("div", { class: "card kpi match" }, h("div", { class: "lab" }, "Próximo partido"),
-        h("div", { class: "val" }, nm ? nm.desc : "—"), h("div", { class: "sub" }, nm ? `${M.fmt(nm.day)} · faltan ${nm.day - M.todayDay()} días` : ""))));
+        nm ? matchCrests(nm, 40) : null,
+        h("div", { class: "val" }, nm ? nm.desc : "—"), h("div", { class: "sub" }, nm ? `${M.fmt(nm.day)}${nm.hour ? " · " + nm.hour : ""} · faltan ${nm.day - M.todayDay()} días` : ""))));
     app.append(toolbar());
     const maxLoad = Math.max(1, ...all.map(x => x.s.pf.load || 0));
     const grp = (t, n, col) => h("th", { class: "grp", colspan: n, style: `background:${col}` }, t);
@@ -196,6 +197,14 @@
     if (p.foto) { const img = h("img", { src: p.foto, alt: "", loading: "lazy", referrerpolicy: "no-referrer" }); img.onerror = () => img.remove(); el.append(img); }
     return el;
   }
+  // escudo de un equipo (o sus iniciales si aún no hay imagen)
+  function crest(t, size = 22) {
+    const el = h("span", { class: "crest-i", title: t.name, style: `width:${size}px;height:${size}px;font-size:${Math.round(size * 0.36)}px` },
+      t.name.split(" ").filter(w => /^[A-ZÁÉÍÓÚ]/.test(w)).map(w => w[0]).slice(0, 2).join("") || t.name.slice(0, 2));
+    if (t.crest) { const img = h("img", { src: t.crest, alt: t.name, loading: "lazy", referrerpolicy: "no-referrer" }); img.onerror = () => img.remove(); el.append(img); }
+    return el;
+  }
+  const matchCrests = (e, size) => e.teams && e.teams.length ? h("span", { class: "mcrests" }, ...e.teams.slice(0, 2).flatMap((t, i) => i ? [h("span", { class: "vs" }, "vs"), crest(t, size)] : [crest(t, size)])) : null;
   const pname = (p, extra) => h("a", { class: "plink", href: "#", onclick: e => { e.preventDefault(); goPlayer(p.name); } }, avatar(p), h("span", null, p.name), extra || null);
   // ventana flotante con el pentágono del último wellness del jugador (al pasar el ratón)
   let popEl = null, popChart = null;
@@ -764,7 +773,7 @@
           grid.append(h("div", { class: "day" + (out ? " out" : "") + (md === "MD" ? " match" : "") + (d === today ? " today" : "") },
             h("div", { class: "dn" }, h("span", null, String(M.dayToDate(d).getUTCDate())), h("span", { class: "md" }, md)),
             plan(d) ? h("div", { class: "plan ty " + plan(d).color, title: plan(d).detalle }, plan(d).nombre) : null,
-            evs.map(e => h("div", { class: "ev" + (e.isMatch ? " m" : ""), title: [e.desc, e.place].filter(Boolean).join(" · ") }, e.desc))));
+            evs.map(e => h("div", { class: "ev" + (e.isMatch ? " m" : ""), title: [e.desc, e.place].filter(Boolean).join(" · ") }, e.isMatch ? matchCrests(e, 24) : null, e.desc))));
         }
         const nMatch = ag.filter(e => e.isMatch && e.day >= w && e.day <= w + 6).length;
         grid.append(h("div", { class: "ws " + (nMatch ? "busy" : "free") }, nMatch ? `${nMatch} partido${nMatch > 1 ? "s" : ""}` : "Sin partido"));

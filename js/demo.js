@@ -144,5 +144,6 @@ window.VRAC_DEMO = function () {
   });
   const sesiones = [["Fecha", "Sesión", "Contacto (Sí/No)", "Color manual (opcional)", "Notas"]];
   for (let w = 7; w >= 0; w--) sesiones.push([mon - 7 * w + 3, "Entrenamiento", "Sí", "", ""]);
-  return { plantilla, objetivos: [S.objCols], agenda: ag, areas, wellness, alias, gps, sesiones };
+  const rivales = [["Equipo", "Texto", "Escudo"], ["VRAC", "VRAC", "assets/escudo.png"], ["CRC Pozuelo", "Pozuelo", ""], ["Silicius Alcobendas", "Alcobendas", ""], ["SL Benfica", "Benfica", ""], ["UE Santboiana", "Santboiana", ""]];
+  return { plantilla, objetivos: [S.objCols], agenda: ag, areas, wellness, alias, gps, sesiones, rivales };
 };

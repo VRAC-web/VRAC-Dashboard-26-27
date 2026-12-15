@@ -283,3 +283,13 @@ table.wd2 tr.subh th.clk.on { color: #fff; background: var(--vrac); }
 .cal .plan { font-size: 10.5px; font-weight: 700; border-radius: 5px; padding: 2px 5px; line-height: 1.25; cursor: help; }
 .ty.g { background: #dff1e3; color: #1f6b33; }
 .cal .day.out .plan { opacity: .45; }
+
+/* escudos de los equipos */
+.crest-i { position: relative; display: inline-grid; place-items: center; border-radius: 50%; background: #e8edf5; color: var(--vrac); font-weight: 800; overflow: hidden; flex: none; font-family: var(--disp); }
+.crest-i img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #fff; }
+.mcrests { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+.mcrests .vs { font-size: 10px; font-weight: 700; opacity: .75; }
+.kpi.match .mcrests { margin: 6px 0 2px; gap: 10px; }
+.kpi.match .mcrests .vs { font-size: 13px; color: var(--muted); }
+.cal .ev.m .mcrests { margin-bottom: 3px; }
+.cal .ev.m .crest-i { box-shadow: 0 0 0 1.5px #fff; }
