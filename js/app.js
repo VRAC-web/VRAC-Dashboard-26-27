@@ -114,7 +114,7 @@
     if (!state.D) return;
     ({ equipo: pageEquipo, jugador: pageJugador, wellness: pageWellness, carga: pageCarga, composicion: pageComposicion, calendario: pageCalendario })[state.page](app);
   }
-  const statuses = () => state.D.players.map(p => ({ p, s: M.status(state.D, p, state.ws) }));
+  const statuses = () => state.D.players.map(p => ({ p, s: Object.assign(M.status(state.D, p, state.ws), { _p: p }) }));
   const filtered = list => list.filter(x => (state.line === "Todos" || x.p.line === state.line) && (!state.q || x.p.name.toLowerCase().includes(state.q.toLowerCase())));
   function toolbar() {
     const chips = ["Todos", "Delantero", "Tres cuartos"].map(l => h("button", { class: "chip" + (state.line === l ? " on" : ""), type: "button",
@@ -146,19 +146,18 @@
     // columnas en orden: wellness · carga · fisioterapia · medicina · readaptación · nutrición · entrenadores
     const COLS = [
       ["ESTADO DEL JUGADOR", AREA_COL.medicina, [
-        ["Estado médico", s => h("td", null, pill(M.lvlMed(s.med.estado), s.med.estado))],
-        ["Adaptación · motivo", s => h("td", null, h("div", { class: "mini" }, [s.med.estado !== "Apto" ? s.med.adapt : "", s.med.estado !== "Apto" ? s.med.motivo : ""].filter(Boolean).join(" · "),
-          s.med.retorno && s.med.estado !== "Apto" ? ` · vuelve ${M.fmt(s.med.retorno, "short")}` : ""))],
-        ["Fisioterapia", s => h("td", null, s.fisio.n ? h("div", { class: "mini" }, `${s.fisio.n} trat. · ${s.fisio.trat.join(", ")}`) : "")]]],
+        ["Estado", s => h("td", { title: s.med.fecha ? "Actualizado el " + M.fmt(s.med.fecha) : null },
+          pill(M.lvlMed(s.med.estado), s.med.estado === "Apto modificado" ? "Modificado" : s.med.estado))],
+        ["Adaptación", s => h("td", null, s.med.estado !== "Apto" && s.med.adapt && s.med.adapt !== "Sin restricciones" ? h("div", { class: "mini" }, s.med.adapt,
+          s.med.retorno ? ` · vuelve ${M.fmt(s.med.retorno, "short")}` : "") : "")]]],
       ["WELLNESS", "#2e75b6", [
-        ["Índice (0-100)", s => h("td", { class: "c" }, wfCell(s))],
-        ["Molestias", s => h("td", null, s.pf.molestias ? h("span", null, pill("a", String(s.pf.molestias)), " ", h("span", { class: "mini" }, s.pf.zonas.join(", "))) : "")]]],
+        ["Wellness", s => h("td", { class: "c" }, wfCell(s))]]],
       ["CARGA DE ENTRENAMIENTO", AREA_COL.prep_fisica, [
-        ["sRPE (UA)", s => h("td", null, s.pf.load === null ? h("span", { class: "muted small" }, "—") : h("div", { title: n1(s.pf.load, 0) + " UA" },
-          h("div", { class: "small" }, n1(s.pf.load, 0)), h("div", { class: "bar" }, h("span", { style: `width:${Math.round(100 * s.pf.load / maxLoad)}%` }))))],
-        ["Distancia (km)", s => h("td", { class: "num" }, s.gps.n ? n1(s.gps.dist / 1000, 1) : "")],
-        ["HSR (m)", s => h("td", { class: "num" }, s.gps.n ? n1(s.gps.hsr, 0) : "")],
-        ["Contactos", s => h("td", { class: "num", title: "Impactos IMA del GPS" }, s.gps.n && s.gps.ima !== null ? n1(s.gps.ima, 0) : "")],
+        ["m sesión anterior", s => { const l = s.gps.last; return h("td", { class: "num", title: l ? `${l.sesion || "Sesión"} · ${M.fmt(l._d)}` : null },
+          l && l.dist !== null ? h("span", null, n1(l.dist, 0), h("div", { class: "mini" }, M.fmt(l._d, "short"))) : ""); }],
+        ["m semana", s => h("td", { class: "num", title: s.gps.n ? `${s.gps.n} sesiones esta semana` : null }, s.gps.n ? n1(s.gps.dist, 0) : "")],
+        ["HSR sesión anterior (m)", s => { const l = s.gps.last; return h("td", { class: "num" }, l && l.hsr !== null ? n1(l.hsr, 0) : ""); }],
+        ["Contactos", s => h("td", { class: "num", title: "Impactos IMA del GPS en la semana" }, s.gps.n && s.gps.ima !== null ? n1(s.gps.ima, 0) : "")],
         ["Vmáx (km/h)", s => h("td", { class: "num" }, s.gps.vmax !== null ? n1(s.gps.vmax) : "")],
         ["ACWR", s => h("td", { class: "c" }, s.pf.acwr === null ? "—" : pill(M.lvlAcwr(s.pf.acwr), n1(s.pf.acwr, 2)))]]],
       ["READAPTACIÓN", AREA_COL.readaptacion, [
@@ -198,12 +197,41 @@
     return el;
   }
   const pname = (p, extra) => h("a", { class: "plink", href: "#", onclick: e => { e.preventDefault(); goPlayer(p.name); } }, avatar(p), h("span", null, p.name), extra || null);
+  // ventana flotante con el pentágono del último wellness del jugador (al pasar el ratón)
+  let popEl = null, popChart = null;
+  function radarPop(anchor, s, toggle) {
+    if (popChart) { popChart.destroy(); popChart = null; } if (popEl) { popEl.remove(); popEl = null; }
+    if (!anchor || !s || !s._p) return;
+    const D = state.D, W = C.WELLNESS, b = D.byPlayer[s._p.name], we = Math.min(state.ws + 6, M.todayDay());
+    const r = M.last(b.wellness, x => x._d <= we && x._d >= state.ws - 7); if (!r) return;
+    const prev = b.wellness.filter(x => x._d < r._d && x._d >= r._d - 28);
+    const mean = W.ITEMS.map(it => { const v = prev.map(x => x[it.key]).filter(x => x !== null && x !== "" && !isNaN(x)).map(Number); return v.length ? v.reduce((t, x) => t + x, 0) / v.length : null; });
+    const cv = h("canvas");
+    popEl = h("div", { class: "radarpop" }, h("div", { class: "rp-h" }, h("strong", null, s._p.name), h("span", { class: "muted small" }, ` · ${M.DAYS[M.weekday(r._d)]} ${M.fmt(r._d)} · índice ${n1(r.score, 0)}`)),
+      h("div", { style: "height:250px;width:320px" }, cv),
+      h("div", { class: "muted small" }, `Escala 1-${W.ESCALA_MAX}, borde = ${W.ESCALA_MAX}. Discontinua: su media de 28 días.`));
+    document.body.append(popEl);
+    const R = anchor.getBoundingClientRect(), pw = 344, ph = popEl.offsetHeight;
+    let x = R.right + 10, y = R.top + R.height / 2 - ph / 2;
+    if (x + pw > innerWidth - 8) x = Math.max(8, R.left - pw - 10);
+    y = Math.max(8, Math.min(y, innerHeight - ph - 8));
+    popEl.style.left = x + scrollX + "px"; popEl.style.top = y + scrollY + "px";
+    popChart = new Chart(cv, { type: "radar", data: { labels: W.ITEMS.map(it => `${it.short || it.label.split(" ")[0]} (${it.mejor === "alto" ? W.ESCALA_MAX : 1}=mejor)`), datasets: [
+      { label: M.fmt(r._d, "short"), data: W.ITEMS.map(it => r[it.key] === null || r[it.key] === "" ? null : Number(r[it.key])), borderColor: "#0b3c8c", backgroundColor: "rgba(11,60,140,.22)", borderWidth: 2.2, pointRadius: 3 },
+      { label: "Media 28 d", data: mean, borderColor: "#9a6b3f", backgroundColor: "rgba(0,0,0,0)", borderDash: [5, 4], borderWidth: 1.4, pointRadius: 0 }] },
+      options: { animation: false, maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { enabled: false } },
+        scales: { r: { min: 0, max: W.ESCALA_MAX, ticks: { display: false, stepSize: W.ESCALA_MAX > 5 ? 2 : 1 }, pointLabels: { font: { size: 10.5, weight: "600" }, color: "#1b1f27" }, grid: { color: "#e3e6e1" }, angleLines: { color: "#e3e6e1" } } } } });
+  }
+  document.addEventListener("click", () => radarPop(null));
+  addEventListener("scroll", () => radarPop(null), true);
   function wfCell(s) {
     if (!s.wf) return s.pf.well === null ? "—" : pill(M.lvlWell(s.pf.well), n1(s.pf.well));
     const w = s.wf;
     if (!w.n) return h("span", { class: "muted small" }, "sin respuestas");
     const tip = `${w.n} respuesta${w.n > 1 ? "s" : ""}` + (w.base !== null ? ` · su media 28 d: ${n1(w.base, 0)}` : "") + (w.z !== null ? ` · z ${n1(w.z, 1)}` : "");
-    return h("span", { title: tip }, pill(M.lvlWf(w), n1(w.score, 0)), w.z !== null && w.z <= C.THRESHOLDS.wellnessZ.amber ? h("span", { class: "mini" }, " ↓ vs su media") : null,
+    return h("span", { title: state.page === "equipo" ? null : tip, class: state.page === "equipo" ? "wfhover" : null,
+        onmouseenter: state.page === "equipo" ? e => radarPop(e.currentTarget, s) : null, onmouseleave: state.page === "equipo" ? () => radarPop(null) : null,
+        onclick: state.page === "equipo" ? e => { e.stopPropagation(); radarPop(e.currentTarget, s, true); } : null }, pill(M.lvlWf(w), n1(w.score, 0)), w.z !== null && w.z <= C.THRESHOLDS.wellnessZ.amber ? h("span", { class: "mini" }, " ↓ vs su media") : null,
       w.noDisp.length ? h("div", null, pill("r", "No disponible" + (w.noDisp.length > 1 ? " ×" + w.noDisp.length : ""))) : null);
   }
   function kpi(lvl, lab, val, sub) { return h("div", { class: "card kpi " + lvl }, h("div", { class: "lab" }, lab), h("div", { class: "val" }, val), sub ? h("div", { class: "sub" }, sub) : null); }

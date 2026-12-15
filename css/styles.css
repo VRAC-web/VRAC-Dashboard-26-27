@@ -258,3 +258,8 @@ table.t th { font-family: var(--disp); font-size: 13px; letter-spacing: .8px; fo
 table.wd2 tr.subh th.clk { cursor: pointer; }
 table.wd2 tr.subh th.clk:hover { color: var(--vrac); background: #eef3fb; }
 table.wd2 tr.subh th.clk.on { color: #fff; background: var(--vrac); }
+
+.wfhover { cursor: pointer; display: inline-block; }
+.radarpop { position: absolute; z-index: 50; background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 28px rgba(20,30,40,.18); padding: 10px 12px; width: 344px; pointer-events: none; }
+.radarpop .rp-h { margin-bottom: 4px; font-size: 13px; }
+.wfhover { white-space: nowrap; } .wfhover .mini { white-space: nowrap; }
